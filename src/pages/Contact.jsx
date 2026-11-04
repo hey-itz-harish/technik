@@ -106,7 +106,6 @@ export default function Contact() {
       });
       setSubmitted(true);
     } catch (err) {
-      console.error("Failed to submit contact enquiry:", err);
       setServerError(err.message || "Failed to send your message. Please try again or email us directly at support@technikolympiad.com");
     } finally {
       setIsSubmitting(false);

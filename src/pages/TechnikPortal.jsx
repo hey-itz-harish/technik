@@ -35,8 +35,10 @@ import {
   Calendar,
   Newspaper,
   Megaphone,
-  Star
+  Star,
+  Monitor
 } from 'lucide-react';
+import OlympiadTestManager from '../components/OlympiadTestManager';
 import {
   API_BASE_URL,
   loginAdminApi,
@@ -938,6 +940,19 @@ export default function TechnikPortal() {
         </button>
 
         <button 
+          onClick={() => setActiveTab('olympiad-test')}
+          style={{
+            ...styles.tabBtn,
+            borderBottom: activeTab === 'olympiad-test' ? '3px solid #06b6d4' : '3px solid transparent',
+            color: activeTab === 'olympiad-test' ? '#06b6d4' : '#64748b',
+            fontWeight: activeTab === 'olympiad-test' ? 700 : 600
+          }}
+        >
+          <Monitor size={16} style={{ marginRight: '6px' }} />
+          Olympiad Test &amp; Proctoring Portal
+        </button>
+
+        <button 
           onClick={() => setActiveTab('news-events')}
           style={{
             ...styles.tabBtn,
@@ -1005,7 +1020,7 @@ export default function TechnikPortal() {
       )}
 
       {/* Filter Control Bar for Nominations & Registrations */}
-      {activeTab !== 'admin-users' && activeTab !== 'news-events' && (
+      {activeTab !== 'admin-users' && activeTab !== 'news-events' && activeTab !== 'olympiad-test' && (
         <div style={styles.filterBar}>
           <div style={styles.searchWrapper}>
             <Search size={16} color="#94a3b8" style={{ marginLeft: '10px' }} />
@@ -1374,6 +1389,14 @@ export default function TechnikPortal() {
             </table>
           </div>
         </div>
+      )}
+
+      {/* TAB CONTENT: OLYMPIAD TEST & PROCTORING PORTAL */}
+      {activeTab === 'olympiad-test' && (
+        <OlympiadTestManager
+          registeredStudents={olympiadRegistrations.flatMap(reg => reg.students || [])}
+          onShowToast={showToast}
+        />
       )}
 
       {/* TAB CONTENT 3: ADMIN USERS ROSTER */}

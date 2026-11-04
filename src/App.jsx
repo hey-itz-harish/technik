@@ -24,6 +24,7 @@ import PrivacyPolicy from './pages/PrivacyPolicy';
 import TermsConditions from './pages/TermsConditions';
 import RefundPolicy from './pages/RefundPolicy';
 import AcademicAssessment from './pages/AcademicAssessment';
+import OlympiadExamPortal from './pages/OlympiadExamPortal';
 import NotFound from './pages/NotFound';
 
 function ScrollToTop() {
@@ -60,8 +61,15 @@ function AppContent({ registrations, selectedTrack, setSelectedTrack, handleRegi
         location.pathname.startsWith('/mfa-setup') ||
         location.pathname.startsWith('/academic-assessment') ||
         location.pathname.startsWith('/assessment') ||
+        location.pathname.startsWith('/olympiad-exam') ||
+        location.pathname.startsWith('/olympiad-test') ||
+        location.pathname.startsWith('/exam-portal') ||
+        location.pathname.startsWith('/admin') ||
+        location.pathname.startsWith('/technik-portal') ||
         location.search.includes('token=') ||
-        window.location.href.includes('token=');
+        location.search.includes('code=') ||
+        window.location.href.includes('token=') ||
+        window.location.href.includes('code=');
 
       if (!isDirectActionRoute && location.pathname !== '/') {
         navigate('/', { replace: true });
@@ -95,6 +103,9 @@ function AppContent({ registrations, selectedTrack, setSelectedTrack, handleRegi
           <Route path="/technik-portal" element={<TechnikPortal />} />
           <Route path="/academic-assessment" element={<AcademicAssessment />} />
           <Route path="/assessment" element={<AcademicAssessment />} />
+          <Route path="/olympiad-exam" element={<OlympiadExamPortal />} />
+          <Route path="/olympiad-test" element={<OlympiadExamPortal />} />
+          <Route path="/exam-portal" element={<OlympiadExamPortal />} />
           <Route path="/catalog" element={<Catalog onSelectTrack={setSelectedTrack} />} />
           <Route path="/skill-compass" element={<SkillCompass />} />
           <Route 
@@ -143,7 +154,7 @@ function App() {
       try {
         setRegistrations(JSON.parse(saved));
       } catch (e) {
-        console.error("Failed to parse registrations:", e);
+        // Fallback
       }
     }
   }, []);

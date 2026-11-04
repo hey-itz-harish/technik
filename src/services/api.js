@@ -7,7 +7,8 @@ const defaultBaseUrl = isLocalhost
   : 'https://technik-server.onrender.com';
 
 const rawBaseUrl = (import.meta.env.VITE_API_BASE_URL || import.meta.env.API_BASE_URL || defaultBaseUrl).trim();
-export const API_BASE_URL = rawBaseUrl.replace(/\/+$/, '');
+const normalizedUrl = (!/^https?:\/\//i.test(rawBaseUrl) && rawBaseUrl) ? `http://${rawBaseUrl}` : rawBaseUrl;
+export const API_BASE_URL = normalizedUrl.replace(/\/+$/, '');
 
 let cachedCsrfToken = '';
 
@@ -568,6 +569,280 @@ export function loadRazorpayScript() {
     document.body.appendChild(script);
   });
 }
+
+/**
+ * Olympiad Proctored Tests & Exam Management APIs
+ */
+
+// Admin Test Operations
+export async function getAdminOlympiadTestsApi() {
+  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests`, {
+    method: 'GET',
+    headers: getAuthHeaders({}, true),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function createOlympiadTestApi(payload) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function getOlympiadTestByIdApi(testId) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/${testId}`, {
+    method: 'GET',
+    headers: getAuthHeaders({}, true),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function updateOlympiadTestApi(testId, payload) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/${testId}`, {
+    method: 'PUT',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function deleteOlympiadTestApi(testId) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/${testId}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders({}, true),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function uploadOlympiadQuestionsApi(testId, questions) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/${testId}/questions`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
+    credentials: 'include',
+    body: JSON.stringify({ questions })
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function getOlympiadTestStudentsApi(testId) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/${testId}/students`, {
+    method: 'GET',
+    headers: getAuthHeaders({}, true),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function allocateOlympiadStudentsApi(testId, students) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/${testId}/allocate`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
+    credentials: 'include',
+    body: JSON.stringify({ students })
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function editStudentTimeApi(allocationId, payload) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/student/${allocationId}/time`, {
+    method: 'PATCH',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function resumeStudentTestApi(allocationId, payload) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/student/${allocationId}/resume`, {
+    method: 'PATCH',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function resetStudentTestApi(allocationId, payload = {}) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/student/${allocationId}/reset`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+// Student Exam Portal Operations
+export async function verifyExamAccessApi(accessCode) {
+  const codeParam = encodeURIComponent(accessCode || '');
+  const response = await fetch(`${API_BASE_URL}/api/olympiad-exam/verify?accessCode=${codeParam}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': getCsrfToken()
+    },
+    credentials: 'include',
+    body: JSON.stringify({ accessCode })
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function startExamSessionApi({ accessCode, screenShareActive = true }) {
+  const response = await fetch(`${API_BASE_URL}/api/olympiad-exam/start`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': getCsrfToken()
+    },
+    credentials: 'include',
+    body: JSON.stringify({ accessCode, screenShareActive })
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function sendExamHeartbeatApi({ accessCode, timeRemaining, currentQuestion, answers, screenShareActive, screenSnapshot, blocked, blockedReason, violations = [] }) {
+  const response = await fetch(`${API_BASE_URL}/api/olympiad-exam/heartbeat`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': getCsrfToken()
+    },
+    credentials: 'include',
+    body: JSON.stringify({ accessCode, timeRemaining, currentQuestion, answers, screenShareActive, screenSnapshot, blocked, blockedReason, violations })
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function interruptExamSessionApi({ accessCode, timeRemaining, currentQuestion, answers, reason }) {
+  const payload = JSON.stringify({ accessCode, timeRemaining, currentQuestion, answers, reason });
+  // If beacon available (on window unload), sendBeacon provides highest reliability
+  if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
+    try {
+      const blob = new Blob([payload], { type: 'application/json' });
+      const sent = navigator.sendBeacon(`${API_BASE_URL}/api/olympiad-exam/interrupt`, blob);
+      if (sent) return { success: true };
+    } catch {
+      // Fallback to fetch
+    }
+  }
+
+  const response = await fetch(`${API_BASE_URL}/api/olympiad-exam/interrupt`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': getCsrfToken()
+    },
+    keepalive: true,
+    credentials: 'include',
+    body: payload
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function blockExamSessionApi({ accessCode, reason, details }) {
+  const response = await fetch(`${API_BASE_URL}/api/olympiad-exam/block`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': getCsrfToken()
+    },
+    credentials: 'include',
+    body: JSON.stringify({ accessCode, reason, details })
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function saveExamAnswerApi({ accessCode, questionNumber, selectedOption, timeRemaining }) {
+  const response = await fetch(`${API_BASE_URL}/api/olympiad-exam/save-answer`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': getCsrfToken()
+    },
+    credentials: 'include',
+    body: JSON.stringify({ accessCode, questionNumber, selectedOption, timeRemaining })
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function logProctorEventApi({ accessCode, event }) {
+  const response = await fetch(`${API_BASE_URL}/api/olympiad-exam/log-event`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': getCsrfToken()
+    },
+    credentials: 'include',
+    body: JSON.stringify({ accessCode, event })
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function submitExamApi({ accessCode, answers }) {
+  const response = await fetch(`${API_BASE_URL}/api/olympiad-exam/submit`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': getCsrfToken()
+    },
+    credentials: 'include',
+    body: JSON.stringify({ accessCode, answers })
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Fetch exam result and certificate info for a submitted candidate
+ */
+export async function getExamResultApi(accessCode) {
+  const codeParam = encodeURIComponent(accessCode || '');
+  const response = await fetch(`${API_BASE_URL}/api/olympiad-exam/result?accessCode=${codeParam}`, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': getCsrfToken()
+    },
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Admin: Upload certificate background template image for a test (base64 or URL)
+ */
+export async function uploadCertTemplateApi(testId, certificateTemplate) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/cert-template`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
+    credentials: 'include',
+    body: JSON.stringify({ testId, certificateTemplate })
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Admin: Issue or revoke a specific student's certificate
+ */
+export async function issueCertificateApi(allocationId, certificateIssued) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/student/${allocationId}/certificate`, {
+    method: 'PATCH',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
+    credentials: 'include',
+    body: JSON.stringify({ allocationId, certificateIssued })
+  });
+  return parseJsonOrThrow(response);
+}
+
+
 
 
 

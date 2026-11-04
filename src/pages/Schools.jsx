@@ -246,7 +246,7 @@ export default function Schools() {
           }
         }
       } catch (err) {
-        console.warn('Could not load live school profile from GET API:', err);
+        // Fallback to local profile
       } finally {
         if (isMounted) setLoadingProfile(false);
       }
@@ -425,7 +425,7 @@ export default function Schools() {
         handleStudentChange(studentId, 'filePath', res.filePath);
       }
     } catch (err) {
-      console.error('File upload failed, will continue with local file reference:', err);
+      // Continue with local file reference
     } finally {
       handleStudentChange(studentId, 'uploading', false);
     }
@@ -542,7 +542,6 @@ export default function Schools() {
         }
       ]);
     } catch (err) {
-      console.error('Submission failed:', err);
       setSubmitError(err.message || 'Submission failed. Please check details and try again.');
     } finally {
       setIsSubmitting(false);

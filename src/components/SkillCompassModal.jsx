@@ -125,7 +125,7 @@ export default function SkillCompassModal({ student, onClose, onUpdated }) {
           }
         }
       } catch (err) {
-        console.error('Error fetching student portfolio:', err);
+        // Fallback to local portfolio state
       } finally {
         if (isMounted) setLoading(false);
       }

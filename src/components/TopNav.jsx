@@ -17,7 +17,8 @@ import {
   Info,
   ArrowRight,
   Building2,
-  Sparkles
+  Sparkles,
+  Monitor
 } from 'lucide-react';
 
 export default function TopNav() {
@@ -49,6 +50,11 @@ export default function TopNav() {
             <Link to="/schools" style={styles.topAuthLink}>
               <GraduationCap size={13} color="#fbbf24" />
               <span>School Portal</span>
+            </Link>
+            <span style={styles.topDivider}>|</span>
+            <Link to="/olympiad-exam" style={{ ...styles.topAuthLink, color: '#34d399' }}>
+              <Monitor size={13} color="#34d399" />
+              <span>Olympiad Exam (Proctored)</span>
             </Link>
             <span style={styles.topDivider}>|</span>
             <Link to="/admin" style={styles.topAuthLink}>
