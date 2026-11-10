@@ -25,9 +25,11 @@ import {
   UserCheck,
   Compass,
   FileText,
-  ExternalLink
+  ExternalLink,
+  GraduationCap
 } from 'lucide-react';
 import SkillCompassModal from '../components/SkillCompassModal';
+import AcademicAssessmentEvaluation from '../components/AcademicAssessmentEvaluation';
 import {
   API_BASE_URL,
   getSchoolProfileApi,
@@ -106,8 +108,20 @@ export default function Schools() {
     navigate('/login');
   };
 
-  // Active Tab: 'roster' (All Students) | 'pride-nominated-list' | 'nominate-pride' | 'olympiad-reg'
-  const [activeTab, setActiveTab] = useState('roster'); 
+  // Active Tab: 'roster' (All Students) | 'pride-nominated-list' | 'nominate-pride' | 'olympiad-reg' | 'academic-assessment'
+  const [activeTab, setActiveTab] = useState(() => {
+    try {
+      const searchStr = window.location.search || window.location.hash.split('?')[1] || '';
+      const params = new URLSearchParams(searchStr);
+      const tabParam = params.get('tab');
+      if (tabParam === 'academic-assessment' || tabParam === 'assessment' || tabParam === 'evaluation') {
+        return 'academic-assessment';
+      }
+    } catch {
+      // fallback
+    }
+    return 'roster';
+  }); 
 
   // Form Mode & Filter States
   const [formType, setFormType] = useState('olympiad'); // 'olympiad' | 'pride'
@@ -758,6 +772,18 @@ export default function Schools() {
             >
               <BookOpen size={16} />
               <span>Olympiad Registration</span>
+            </button>
+
+            <button 
+              className="school-tab-btn"
+              style={{
+                ...styles.tabNavBtn,
+                ...(activeTab === 'academic-assessment' ? styles.tabNavBtnActiveCyan : {})
+              }}
+              onClick={() => setActiveTab('academic-assessment')}
+            >
+              <GraduationCap size={16} color={activeTab === 'academic-assessment' ? '#041026' : '#38bdf8'} />
+              <span>Academic Assessment</span>
             </button>
           </div>
 
@@ -2310,6 +2336,20 @@ export default function Schools() {
         </section>
       )}
 
+      {/* ========================================================================= */}
+      {/* OPTION 5: ACADEMIC ASSESSMENT & EVALUATION SETUP (AI DOC SCRAPER & GRID)   */}
+      {/* ========================================================================= */}
+      {activeTab === 'academic-assessment' && (
+        <section style={{ ...styles.sectionPadding, background: '#040d1a', minHeight: '80vh' }}>
+          <div className="container" style={{ maxWidth: 1200, margin: '0 auto', padding: '0 20px' }}>
+            <AcademicAssessmentEvaluation
+              schoolProfile={schoolProfile}
+              enrolledStudents={submittedRoster}
+            />
+          </div>
+        </section>
+      )}
+
       {/* Technik Skill Compass & Student Further Data Modal */}
       {selectedStudentForModal && (
         <SkillCompassModal
@@ -2481,6 +2521,12 @@ const styles = {
     color: '#ffffff',
     borderColor: '#ea580c',
     boxShadow: '0 4px 14px rgba(234, 88, 12, 0.35)',
+  },
+  tabNavBtnActiveCyan: {
+    background: '#0284c7',
+    color: '#ffffff',
+    borderColor: '#38bdf8',
+    boxShadow: '0 4px 14px rgba(2, 132, 199, 0.4)',
   },
 
   /* STEPPER PROGRESS BAR */

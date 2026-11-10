@@ -842,6 +842,148 @@ export async function issueCertificateApi(allocationId, certificateIssued) {
   return parseJsonOrThrow(response);
 }
 
+/**
+ * ============================================================================
+ * Academic Assessment & Answer Sheet Grid Evaluation APIs (School Login)
+ * ============================================================================
+ */
+
+/**
+ * Creates a new Academic Assessment by uploading a Word document (.doc/.docx),
+ * scraping sessions and questions via OpenAI/local engine, and mapping students with the 6-property answer sheet grid.
+ */
+export async function createAcademicAssessmentApi(formData) {
+  const headers = getAuthHeaders({}, false);
+  delete headers['Content-Type']; // Let browser set multipart boundary
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-assessment/create`, {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: formData
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Fetches all academic assessments created by the school.
+ */
+export async function getAcademicAssessmentsApi(schoolId = '') {
+  const query = schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : '';
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-assessment${query}`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Fetches full details and extracted sessions/questions for a specific assessment.
+ */
+export async function getAcademicAssessmentByIdApi(assessmentId) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-assessment/${assessmentId}`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Fetches all student evaluation records for an assessment, including their 6-property answer sheet grid.
+ */
+export async function getAssessmentStudentsApi(assessmentId, status = 'All') {
+  const query = status && status !== 'All' ? `?status=${encodeURIComponent(status)}` : '';
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-assessment/${assessmentId}/students${query}`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Saves evaluated answer marks for each question in the student's answer sheet grid.
+ */
+export async function evaluateStudentAssessmentApi(assessmentId, { studentId, gridData, evaluatorNotes = '' }) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-assessment/${assessmentId}/evaluate`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify({
+      student_id: studentId,
+      grid_data: gridData,
+      evaluator_notes: evaluatorNotes
+    })
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Promotes a student for this assessment (and optionally advances their grade).
+ */
+export async function promoteStudentAssessmentApi(assessmentId, { studentId, promoteNextGrade = false, nextGrade = '', remarks = '' }) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-assessment/${assessmentId}/promote`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify({
+      student_id: studentId,
+      promote_next_grade: promoteNextGrade,
+      next_grade: nextGrade,
+      remarks
+    })
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Debars a student from this assessment with an official debar reason.
+ */
+export async function debarStudentAssessmentApi(assessmentId, { studentId, debarReason }) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-assessment/${assessmentId}/debar`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify({
+      student_id: studentId,
+      debar_reason: debarReason
+    })
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Batch promotes or debars multiple selected students.
+ */
+export async function batchActionAssessmentApi(assessmentId, { studentIds, action, debarReason = '', nextGrade = '' }) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-assessment/${assessmentId}/batch`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify({
+      student_ids: studentIds,
+      action,
+      debar_reason: debarReason,
+      next_grade: nextGrade
+    })
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Deletes an academic assessment.
+ */
+export async function deleteAcademicAssessmentApi(assessmentId) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-assessment/${assessmentId}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+
 
 
 

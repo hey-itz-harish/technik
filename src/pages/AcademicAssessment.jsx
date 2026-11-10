@@ -182,6 +182,15 @@ export default function AcademicAssessment() {
                   <ArrowRight size={17} />
                 </button>
 
+                <Link
+                  to="/schools?tab=academic-assessment"
+                  style={styles.heroEvaluationBtn}
+                  className="hero-eval-btn"
+                >
+                  <Sparkles size={16} color="#fbbf24" />
+                  <span>School Evaluation Hub</span>
+                </Link>
+
                 <Link to="/for-schools" style={styles.heroSecondaryBtn} className="hero-secondary-btn">
                   <span>Partner With Us</span>
                 </Link>
@@ -371,6 +380,72 @@ export default function AcademicAssessment() {
                   alt="Student girl writing in notebook"
                   style={styles.aboutImg}
                 />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================================
+          SECTION 2.5: SCHOOL ASSESSMENT SETUP & ANSWER SHEET EVALUATION GRID
+         ========================================================================= */}
+      <section style={styles.evalPromoSection} id="school-eval-section">
+        <div style={styles.contentContainer}>
+          <div style={styles.evalPromoCard}>
+            <div style={styles.evalPromoContent}>
+              <div style={styles.evalPromoBadgeRow}>
+                <span style={styles.evalBadgeGold}>
+                  <Sparkles size={14} color="#fbbf24" /> OpenAI Question Scraper
+                </span>
+                <span style={styles.evalBadgeBlue}>
+                  <FileText size={14} color="#38bdf8" /> .doc / .docx Only Upload
+                </span>
+                <span style={styles.evalBadgeCyan}>
+                  <GraduationCap size={14} color="#06b6d4" /> 6-Property Evaluation Grid
+                </span>
+              </div>
+
+              <h2 style={styles.evalPromoTitle}>
+                School Academic Assessment Setup & Evaluation Hub
+              </h2>
+
+              <p style={styles.evalPromoText}>
+                Partner schools can upload exam question papers (Word .doc/.docx format). Our intelligent AI engine automatically extracts Roman numeral sessions (I, II, III...), allocated marks, and questions. The system immediately generates a 6-property answer sheet grid (Session No, Question No, Session Allocated Mark, Question Allocated Mark, Answer Mark, Exam Name, Exam Date) mapped to enrolled students in that class, empowering coordinators to evaluate marks, promote qualified candidates, or debar students with official audit logs.
+              </p>
+
+              <div style={styles.evalFeaturePills}>
+                <div style={styles.evalPill}>
+                  <CheckCircle2 size={16} color="#10b981" /> Auto-Map Enrolled Students
+                </div>
+                <div style={styles.evalPill}>
+                  <CheckCircle2 size={16} color="#10b981" /> 6-Property Evaluation Grid
+                </div>
+                <div style={styles.evalPill}>
+                  <CheckCircle2 size={16} color="#10b981" /> One-Click Promote & Debar
+                </div>
+                <div style={styles.evalPill}>
+                  <CheckCircle2 size={16} color="#10b981" /> Export CSV & Student Records Sync
+                </div>
+              </div>
+
+              <div style={{ marginTop: '1.5rem', display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+                <Link
+                  to="/schools?tab=academic-assessment"
+                  style={styles.launchEvalBtn}
+                  className="launch-eval-btn"
+                >
+                  <Building2 size={18} />
+                  <span>Launch School Assessment Evaluation</span>
+                  <ArrowRight size={16} />
+                </Link>
+
+                <Link
+                  to="/login"
+                  style={styles.schoolLoginBtn}
+                  className="school-login-btn"
+                >
+                  <span>School Coordinator Login</span>
+                </Link>
               </div>
             </div>
           </div>
@@ -1295,6 +1370,136 @@ const styles = {
     border: '1.5px solid rgba(255, 255, 255, 0.45)',
     textDecoration: 'none',
     transition: 'all 0.25s ease',
+  },
+  heroEvaluationBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '0.5rem',
+    background: 'linear-gradient(135deg, rgba(2, 132, 199, 0.4) 0%, rgba(3, 105, 161, 0.6) 100%)',
+    color: '#ffffff',
+    border: '1px solid rgba(56, 189, 248, 0.5)',
+    padding: '0.85rem 1.4rem',
+    borderRadius: '8px',
+    fontWeight: 700,
+    fontSize: '0.92rem',
+    textDecoration: 'none',
+    boxShadow: '0 4px 14px rgba(2, 132, 199, 0.35)',
+    transition: 'all 0.25s ease',
+  },
+
+  /* ---------------- SCHOOL EVALUATION PROMO CARD STYLES ---------------- */
+  evalPromoSection: {
+    padding: '3rem 0',
+    backgroundColor: '#071224',
+    borderTop: '1px solid rgba(56, 189, 248, 0.15)',
+    borderBottom: '1px solid rgba(56, 189, 248, 0.15)',
+  },
+  evalPromoCard: {
+    background: 'linear-gradient(135deg, rgba(15, 23, 42, 0.9) 0%, rgba(8, 20, 44, 0.95) 100%)',
+    border: '1px solid rgba(56, 189, 248, 0.25)',
+    borderRadius: '16px',
+    padding: '2.5rem',
+    boxShadow: '0 12px 36px rgba(0, 0, 0, 0.4)',
+  },
+  evalPromoContent: {
+    maxWidth: '960px',
+  },
+  evalPromoBadgeRow: {
+    display: 'flex',
+    gap: '0.75rem',
+    flexWrap: 'wrap',
+    marginBottom: '1rem',
+  },
+  evalBadgeGold: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '0.4rem',
+    padding: '0.35rem 0.85rem',
+    borderRadius: '20px',
+    fontSize: '0.8rem',
+    fontWeight: 700,
+    background: 'rgba(251, 191, 36, 0.15)',
+    color: '#fbbf24',
+    border: '1px solid rgba(251, 191, 36, 0.35)',
+  },
+  evalBadgeBlue: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '0.4rem',
+    padding: '0.35rem 0.85rem',
+    borderRadius: '20px',
+    fontSize: '0.8rem',
+    fontWeight: 700,
+    background: 'rgba(56, 189, 248, 0.15)',
+    color: '#38bdf8',
+    border: '1px solid rgba(56, 189, 248, 0.35)',
+  },
+  evalBadgeCyan: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '0.4rem',
+    padding: '0.35rem 0.85rem',
+    borderRadius: '20px',
+    fontSize: '0.8rem',
+    fontWeight: 700,
+    background: 'rgba(6, 182, 212, 0.15)',
+    color: '#06b6d4',
+    border: '1px solid rgba(6, 182, 212, 0.35)',
+  },
+  evalPromoTitle: {
+    fontSize: '1.75rem',
+    fontWeight: 800,
+    color: '#ffffff',
+    margin: '0 0 1rem 0',
+    lineHeight: 1.3,
+  },
+  evalPromoText: {
+    fontSize: '0.95rem',
+    color: '#cbd5e1',
+    lineHeight: 1.6,
+    margin: '0 0 1.5rem 0',
+  },
+  evalFeaturePills: {
+    display: 'flex',
+    gap: '1rem',
+    flexWrap: 'wrap',
+  },
+  evalPill: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '0.5rem',
+    padding: '0.5rem 1rem',
+    borderRadius: '8px',
+    background: 'rgba(255, 255, 255, 0.05)',
+    border: '1px solid rgba(255, 255, 255, 0.1)',
+    fontSize: '0.85rem',
+    color: '#f8fafc',
+    fontWeight: 600,
+  },
+  launchEvalBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '0.6rem',
+    background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+    color: '#ffffff',
+    padding: '0.85rem 1.6rem',
+    borderRadius: '8px',
+    fontWeight: 700,
+    fontSize: '0.92rem',
+    textDecoration: 'none',
+    boxShadow: '0 4px 16px rgba(2, 132, 199, 0.4)',
+  },
+  schoolLoginBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    background: 'rgba(255, 255, 255, 0.08)',
+    color: '#ffffff',
+    padding: '0.85rem 1.5rem',
+    borderRadius: '8px',
+    fontWeight: 600,
+    fontSize: '0.92rem',
+    textDecoration: 'none',
+    border: '1px solid rgba(255, 255, 255, 0.2)',
   },
   heroRight: {
     display: 'flex',
