@@ -202,7 +202,7 @@ export default function Awards() {
               </div>
               <div>
                 <h4 style={styles.statMainTitle}>Nominated by Schools</h4>
-                <p style={styles.statSubText}>Max 2 Students / School / Year</p>
+                <p style={styles.statSubText}>Up to 8 Students / School (2 per Tier)</p>
               </div>
             </div>
 

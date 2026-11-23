@@ -45,7 +45,10 @@ import {
   resumeStudentTestApi,
   resetStudentTestApi,
   uploadCertTemplateApi,
-  issueCertificateApi
+  issueCertificateApi,
+  getOlympiadQuestionRemindersApi,
+  batchEvaluateOlympiadSubmissionsApi,
+  generateCertificatesForTestApi
 } from '../services/api';
 
 export default function OlympiadTestManager({ registeredStudents = [], onShowToast }) {
@@ -78,6 +81,9 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   const [showResultModal, setShowResultModal] = useState(false);
   const [resultModalStudent, setResultModalStudent] = useState(null);
   const [isIssuingCert, setIsIssuingCert] = useState(false);
+  const [isBatchEvaluating, setIsBatchEvaluating] = useState(false);
+  const [isGeneratingCerts, setIsGeneratingCerts] = useState(false);
+  const [reminders, setReminders] = useState([]);
 
   // Form State: Create/Edit Test
   const [testForm, setTestForm] = useState({
@@ -85,6 +91,8 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
     title: '',
     track: 'Robotics Olympiad',
     classCategory: 'Grade 3 to 5 (Jr Level)',
+    registrationStartDate: new Date().toISOString().split('T')[0],
+    registrationEndDate: new Date(Date.now() + 10 * 86400000).toISOString().split('T')[0],
     startDate: new Date().toISOString().split('T')[0],
     endDate: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
     startTime: '09:00',
@@ -136,10 +144,56 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
     adminNotes: 'Allocated extra time due to candidate network disruption'
   });
 
-  // Load Tests on Mount
+  // Load Tests & Reminders on Mount
   useEffect(() => {
     loadTests();
+    loadReminders();
   }, []);
+
+  const loadReminders = async () => {
+    try {
+      const res = await getOlympiadQuestionRemindersApi();
+      if (res && Array.isArray(res.reminders)) {
+        setReminders(res.reminders);
+      }
+    } catch (e) {
+      // ignore
+    }
+  };
+
+  const handleBatchEvaluate = async () => {
+    if (!selectedTest?.id) return;
+    setIsBatchEvaluating(true);
+    try {
+      const res = await batchEvaluateOlympiadSubmissionsApi(selectedTest.id, { batchSize: 100 });
+      showToast('success', 'Batch Evaluation Complete', `Evaluated ${res.evaluatedCount || 0} submissions (Batch size: 100). Remaining pending: ${res.pendingCount || 0}. Average score: ${res.averageScore || 0}%.`);
+      const updatedStudents = await getOlympiadTestStudentsApi(selectedTest.id);
+      if (updatedStudents?.students) {
+        setAllocatedStudents(updatedStudents.students);
+      }
+    } catch (err) {
+      showToast('error', 'Batch Evaluation Error', err.message || 'Failed to evaluate submissions');
+    } finally {
+      setIsBatchEvaluating(false);
+    }
+  };
+
+  const handleGenerateCertificates = async () => {
+    if (!selectedTest?.id) return;
+    setIsGeneratingCerts(true);
+    try {
+      const res = await generateCertificatesForTestApi(selectedTest.id);
+      showToast('success', 'Certificates Generated', `Generated official certificates for ${res.generatedCount || 0} evaluated candidates from template. Available in student and school portals.`);
+      const updatedStudents = await getOlympiadTestStudentsApi(selectedTest.id);
+      if (updatedStudents?.students) {
+        setAllocatedStudents(updatedStudents.students);
+      }
+    } catch (err) {
+      showToast('error', 'Certificate Generation Error', err.message || 'Failed to generate certificates');
+    } finally {
+      setIsGeneratingCerts(false);
+    }
+  };
 
   const showToast = (type, title, msg) => {
     if (onShowToast) {
@@ -836,6 +890,59 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
             </button>
           </div>
 
+          {/* Action Reminder Banner for Upcoming Tests without Questions */}
+          {reminders.length > 0 && (
+            <div style={{
+              background: '#fffbeb',
+              border: '1px solid #fde68a',
+              borderRadius: '12px',
+              padding: '1rem 1.25rem',
+              marginBottom: '1.5rem',
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '12px',
+              boxShadow: '0 4px 12px rgba(217, 119, 6, 0.08)'
+            }}>
+              <AlertTriangle size={24} color="#d97706" style={{ flexShrink: 0, marginTop: '2px' }} />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 800, color: '#92400e', fontSize: '0.96rem' }}>
+                  Action Required: Create Olympiad Questions Before Exam Start Date ({reminders.length} Test{reminders.length > 1 ? 's' : ''} Pending)
+                </div>
+                <p style={{ fontSize: '0.84rem', color: '#b45309', margin: '4px 0 8px 0' }}>
+                  The following test(s) are approaching their exam date but have 0 questions uploaded. Please click on the test and upload MCQs immediately so participants can take the examination smoothly:
+                </p>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  {reminders.map(r => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => handleSelectTest(r.id)}
+                      style={{
+                        background: '#fef3c7',
+                        border: '1px solid #fcd34d',
+                        padding: '4px 12px',
+                        borderRadius: '999px',
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                        color: '#78350f',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px'
+                      }}
+                    >
+                      <span>{r.title}</span>
+                      <span style={{ color: '#b45309', fontWeight: 500 }}>
+                        ({r.daysUntilExam !== undefined ? (r.daysUntilExam >= 0 ? `Starts in ${r.daysUntilExam}d` : 'Live/Past') : 'Upcoming'})
+                      </span>
+                      <ChevronRight size={12} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Quick Metrics Cards */}
           <div style={styles.metricsGrid}>
             <div style={styles.metricCard}>
@@ -1055,6 +1162,26 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
               >
                 <Award size={15} color="#d97706" />
                 <span>Certificate Template</span>
+              </button>
+
+              <button
+                onClick={handleBatchEvaluate}
+                disabled={isBatchEvaluating}
+                style={{ ...styles.secondaryActionBtn, borderColor: '#10b981', color: '#047857' }}
+                title="Evaluate candidate submissions in batches of 100 students (scheduled within 3 days of exam)"
+              >
+                {isBatchEvaluating ? <Loader2 size={15} className="spin" /> : <CheckCircle2 size={15} color="#10b981" />}
+                <span>Batch Evaluate (100)</span>
+              </button>
+
+              <button
+                onClick={handleGenerateCertificates}
+                disabled={isGeneratingCerts}
+                style={{ ...styles.secondaryActionBtn, borderColor: '#8b5cf6', color: '#6d28d9' }}
+                title="Generate certificates using the uploaded template (within 2 days of evaluation)"
+              >
+                {isGeneratingCerts ? <Loader2 size={15} className="spin" /> : <Award size={15} color="#8b5cf6" />}
+                <span>Generate Certs</span>
               </button>
 
               <button
@@ -1756,6 +1883,29 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
                     <option value="Grade 6 to 8 (Middle Level)">Grade 6 to 8 (Middle Level)</option>
                     <option value="Grade 9 to 12 (Senior Level)">Grade 9 to 12 (Senior Level)</option>
                   </select>
+                </div>
+              </div>
+
+              {/* REGISTRATION WINDOW */}
+              <div style={styles.formRow}>
+                <div style={styles.formGroup}>
+                  <label style={styles.formLabel}>Registration Open Date</label>
+                  <input
+                    type="date"
+                    value={testForm.registrationStartDate || ''}
+                    onChange={(e) => setTestForm({ ...testForm, registrationStartDate: e.target.value })}
+                    style={styles.modalInput}
+                  />
+                </div>
+
+                <div style={styles.formGroup}>
+                  <label style={styles.formLabel}>Registration Close Date</label>
+                  <input
+                    type="date"
+                    value={testForm.registrationEndDate || ''}
+                    onChange={(e) => setTestForm({ ...testForm, registrationEndDate: e.target.value })}
+                    style={styles.modalInput}
+                  />
                 </div>
               </div>
 

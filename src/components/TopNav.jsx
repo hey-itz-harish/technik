@@ -18,7 +18,9 @@ import {
   ArrowRight,
   Building2,
   Sparkles,
-  Monitor
+  Monitor,
+  School,
+  LogIn
 } from 'lucide-react';
 
 export default function TopNav() {
@@ -47,19 +49,14 @@ export default function TopNav() {
           </div>
 
           <div style={styles.topRightActions}>
-            <Link to="/schools" style={styles.topAuthLink}>
-              <GraduationCap size={13} color="#fbbf24" />
-              <span>School Portal</span>
+            <Link to="/login" style={styles.topAuthLink}>
+              <LogIn size={13} color="#fbbf24" />
+              <span>Login</span>
             </Link>
             <span style={styles.topDivider}>|</span>
-            <Link to="/olympiad-exam" style={{ ...styles.topAuthLink, color: '#34d399' }}>
-              <Monitor size={13} color="#34d399" />
-              <span>Olympiad Exam (Proctored)</span>
-            </Link>
-            <span style={styles.topDivider}>|</span>
-            <Link to="/admin" style={styles.topAuthLink}>
-              <ShieldCheck size={13} color="#38bdf8" />
-              <span>Technik Portal</span>
+            <Link to="/olympiad-exam" style={{ ...styles.topAuthLink, color: '#a78bfa' }}>
+              <Monitor size={13} color="#a78bfa" />
+              <span>Exam Center</span>
             </Link>
             <span style={styles.topDivider}>|</span>
             <div style={styles.topSocials}>
@@ -238,11 +235,8 @@ export default function TopNav() {
         {isOpen && (
           <div style={styles.mobileDrawer} className="mobile-drawer-animated">
             <div style={styles.mobileAuthRow}>
-              <Link to="/schools" style={styles.mobileAuthBtnGold} onClick={() => setIsOpen(false)}>
-                <GraduationCap size={15} style={{ marginRight: '0.4rem' }} /> School Portal
-              </Link>
-              <Link to="/admin" style={styles.mobileAuthBtnBlue} onClick={() => setIsOpen(false)}>
-                <ShieldCheck size={15} style={{ marginRight: '0.4rem' }} /> Technik Portal
+              <Link to="/login" style={{ ...styles.mobileAuthBtnGold, width: '100%', justifyContent: 'center' }} onClick={() => setIsOpen(false)}>
+                <LogIn size={15} style={{ marginRight: '0.4rem' }} /> Login
               </Link>
             </div>
 

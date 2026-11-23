@@ -36,7 +36,10 @@ import {
   Newspaper,
   Megaphone,
   Star,
-  Monitor
+  Monitor,
+  RotateCcw,
+  Shield,
+  ShieldAlert
 } from 'lucide-react';
 import OlympiadTestManager from '../components/OlympiadTestManager';
 import {
@@ -48,6 +51,13 @@ import {
   getAdminOlympiadRegistrationsApi,
   getAdminUsersApi,
   createAdminUserApi,
+  softDeleteAdminUserApi,
+  restoreAdminUserApi,
+  assignUserRoleApi,
+  getPortalRolesApi,
+  createPortalRoleApi,
+  updatePortalRoleApi,
+  deletePortalRoleApi,
   getNewsEventsApi,
   createNewsEventApi,
   updateNewsEventApi,
@@ -85,9 +95,22 @@ export default function TechnikPortal() {
     name: '',
     email: '',
     mobile: '',
-    role: 'Regional Olympiad Admin',
+    role: 'Super Admin',
+    roleId: '',
     zone: 'South Zone (Chennai)'
   });
+
+  // Portal Roles strictly for Technik Portal users (not schools or students)
+  const [portalRolesList, setPortalRolesList] = useState([]);
+  const [showDeactivatedUsers, setShowDeactivatedUsers] = useState(false);
+  const [showRolesModal, setShowRolesModal] = useState(false);
+  const [newPortalRole, setNewPortalRole] = useState({
+    name: '',
+    code: '',
+    description: '',
+    permissions: []
+  });
+  const [isCreatingRole, setIsCreatingRole] = useState(false);
 
   // Roster of Technik Conducting Professionals & Admins
   const [adminUsersList, setAdminUsersList] = useState([]);
@@ -119,6 +142,41 @@ export default function TechnikPortal() {
     isPublished: true
   });
 
+  const reloadAdminUsers = async (includeDeleted = showDeactivatedUsers) => {
+    try {
+      const res = await getAdminUsersApi(includeDeleted);
+      if (res?.users) {
+        const mappedUsers = res.users.map((u) => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          mobile: u.mobile || '+91 98000 12345',
+          role: u.role || 'Super Admin',
+          roleId: u.roleId || '',
+          zone: u.zone || 'Central Headquarters',
+          status: u.deleted ? 'Deactivated (Deleted)' : (u.status || 'Active & Verified'),
+          deleted: !!u.deleted,
+          deletedAt: u.deletedAt,
+          addedDate: u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '01 Aug 2026'
+        }));
+        setAdminUsersList(mappedUsers);
+      }
+    } catch (err) {
+      // Handled
+    }
+  };
+
+  const reloadPortalRoles = async () => {
+    try {
+      const res = await getPortalRolesApi();
+      if (res?.roles) {
+        setPortalRolesList(res.roles);
+      }
+    } catch (err) {
+      // Handled
+    }
+  };
+
   // Live Data Fetching for Technik Portal Dashboard
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -126,11 +184,12 @@ export default function TechnikPortal() {
 
     async function loadAdminData() {
       try {
-        const [nomsRes, olymRes, usersRes, newsRes] = await Promise.allSettled([
+        const [nomsRes, olymRes, usersRes, newsRes, rolesRes] = await Promise.allSettled([
           getAdminPrideNominationsApi(),
           getAdminOlympiadRegistrationsApi(),
-          getAdminUsersApi(),
-          getNewsEventsApi()
+          getAdminUsersApi(showDeactivatedUsers),
+          getNewsEventsApi(),
+          getPortalRolesApi()
         ]);
 
         if (isMounted) {
@@ -141,17 +200,23 @@ export default function TechnikPortal() {
             setOlympiadRegistrations(olymRes.value.registrations);
           }
           if (usersRes.status === 'fulfilled' && usersRes.value?.users) {
-            const mappedUsers = usersRes.value.users.map((u, idx) => ({
-              id: `ADM-${101 + idx}`,
+            const mappedUsers = usersRes.value.users.map((u) => ({
+              id: u.id,
               name: u.name,
               email: u.email,
               mobile: u.mobile || '+91 98000 12345',
-              role: u.role === 'ADMIN' || u.role === 'super admin' ? 'Super Admin' : u.role,
-              zone: 'Central Headquarters',
-              status: u.status || 'Active & Verified',
+              role: u.role || 'Super Admin',
+              roleId: u.roleId || '',
+              zone: u.zone || 'Central Headquarters',
+              status: u.deleted ? 'Deactivated (Deleted)' : (u.status || 'Active & Verified'),
+              deleted: !!u.deleted,
+              deletedAt: u.deletedAt,
               addedDate: u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '01 Aug 2026'
             }));
             setAdminUsersList(mappedUsers);
+          }
+          if (rolesRes.status === 'fulfilled' && rolesRes.value?.roles) {
+            setPortalRolesList(rolesRes.value.roles);
           }
           if (newsRes.status === 'fulfilled' && newsRes.value?.items) {
             setNewsEventsList(newsRes.value.items);
@@ -249,18 +314,21 @@ export default function TechnikPortal() {
         email: newAdminUser.email,
         mobile: newAdminUser.mobile,
         role: newAdminUser.role,
+        roleId: newAdminUser.roleId || '',
         zone: newAdminUser.zone
       });
 
       const newUserObj = res.user || res;
       const created = {
-        id: `ADM-${Math.floor(100 + Math.random() * 900)}`,
+        id: newUserObj.id || `ADM-${Math.floor(100 + Math.random() * 900)}`,
         name: newUserObj.name || newAdminUser.name,
         email: newUserObj.email || newAdminUser.email,
         mobile: newAdminUser.mobile || '+91 98000 12345',
-        role: newAdminUser.role,
+        role: newUserObj.role || newAdminUser.role,
+        roleId: newUserObj.roleId || newAdminUser.roleId || '',
         zone: newAdminUser.zone,
         status: 'Active & Verified',
+        deleted: false,
         addedDate: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
       };
 
@@ -270,7 +338,8 @@ export default function TechnikPortal() {
         name: '',
         email: '',
         mobile: '',
-        role: 'Regional Olympiad Admin',
+        role: portalRolesList[0]?.name || 'Super Admin',
+        roleId: portalRolesList[0]?.id || '',
         zone: 'South Zone (Chennai)'
       });
       showToast('success', 'User Registered & Email Dispatched!', `Registered ${created.name}. Official portal passcode has been emailed to ${created.email} from noreply@technikolympiad.com.`);
@@ -278,6 +347,75 @@ export default function TechnikPortal() {
       showToast('error', 'Registration Failed', err.message || 'Failed to create user. Ensure the username / email is unique.');
     } finally {
       setIsCreatingUser(false);
+    }
+  };
+
+  const handleSoftDeleteUser = async (user) => {
+    if (!window.confirm(`Are you sure you want to deactivate (soft-delete) portal user "${user.name}"? They will no longer be able to log in to the Technik Portal.`)) {
+      return;
+    }
+    try {
+      await softDeleteAdminUserApi(user.id);
+      showToast('success', 'User Deactivated', `Portal user ${user.name} has been soft-deleted.`);
+      reloadAdminUsers();
+    } catch (err) {
+      showToast('error', 'Deactivation Failed', err.message || 'Failed to soft delete user');
+    }
+  };
+
+  const handleRestoreUser = async (user) => {
+    try {
+      await restoreAdminUserApi(user.id);
+      showToast('success', 'User Restored', `Portal user ${user.name} access has been restored.`);
+      reloadAdminUsers();
+    } catch (err) {
+      showToast('error', 'Restore Failed', err.message || 'Failed to restore user');
+    }
+  };
+
+  const handleAssignRole = async (userId, roleId, roleName) => {
+    try {
+      await assignUserRoleApi(userId, { roleId, roleName });
+      showToast('success', 'Role Updated', `Portal user role assigned to "${roleName}".`);
+      reloadAdminUsers();
+    } catch (err) {
+      showToast('error', 'Role Assignment Failed', err.message || 'Failed to update user role');
+    }
+  };
+
+  const handleCreatePortalRole = async (e) => {
+    e.preventDefault();
+    if (!newPortalRole.name || !newPortalRole.code) {
+      showToast('error', 'Validation Error', 'Please specify Role Name and Role Code');
+      return;
+    }
+    setIsCreatingRole(true);
+    try {
+      await createPortalRoleApi(newPortalRole);
+      showToast('success', 'Role Created', `Portal role "${newPortalRole.name}" created successfully.`);
+      setNewPortalRole({ name: '', code: '', description: '', permissions: [] });
+      reloadPortalRoles();
+    } catch (err) {
+      showToast('error', 'Creation Failed', err.message || 'Failed to create portal role');
+    } finally {
+      setIsCreatingRole(false);
+    }
+  };
+
+  const handleDeletePortalRole = async (role) => {
+    if (role.code === 'SUPER_ADMIN') {
+      showToast('error', 'Action Restricted', 'The Super Admin system role cannot be deleted.');
+      return;
+    }
+    if (!window.confirm(`Are you sure you want to delete role "${role.name}"?`)) {
+      return;
+    }
+    try {
+      await deletePortalRoleApi(role.id);
+      showToast('success', 'Role Removed', `Role "${role.name}" soft-deleted.`);
+      reloadPortalRoles();
+    } catch (err) {
+      showToast('error', 'Deletion Failed', err.message || 'Failed to delete role');
     }
   };
 
@@ -1402,20 +1540,53 @@ export default function TechnikPortal() {
       {/* TAB CONTENT 3: ADMIN USERS ROSTER */}
       {activeTab === 'admin-users' && (
         <div style={styles.tableCard}>
-          <div style={{ ...styles.tableHeader, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ ...styles.tableHeader, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
             <div>
               <h3 style={styles.tableTitle}>
                 <Users size={18} color="#10b981" style={{ marginRight: '8px' }} />
                 Registered Technik Conducting Professionals &amp; Admins
               </h3>
-              <span style={styles.tableSubtitle}>Authorized administrators and exam conducting officers for Technik Olympiad.</span>
+              <span style={styles.tableSubtitle}>
+                Authorized administrators and exam conducting officers. Soft delete &amp; portal-only roles supported.
+              </span>
             </div>
-            <button 
-              onClick={() => setShowAddUserModal(true)}
-              style={styles.addUserBtnSmall}
-            >
-              <UserPlus size={14} /> + Add User
-            </button>
+            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', color: '#475569', cursor: 'pointer', background: '#f1f5f9', padding: '0.4rem 0.75rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                <input
+                  type="checkbox"
+                  checked={showDeactivatedUsers}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setShowDeactivatedUsers(checked);
+                    reloadAdminUsers(checked);
+                  }}
+                  style={{ cursor: 'pointer' }}
+                />
+                Show Deactivated ({adminUsersList.filter(u => u.deleted).length})
+              </label>
+
+              <button 
+                onClick={() => {
+                  reloadPortalRoles();
+                  setShowRolesModal(true);
+                }}
+                style={{
+                  ...styles.addUserBtnSmall,
+                  background: '#f8fafc',
+                  border: '1px solid #cbd5e1',
+                  color: '#334155'
+                }}
+              >
+                <Shield size={14} color="#6366f1" /> Portal Roles
+              </button>
+
+              <button 
+                onClick={() => setShowAddUserModal(true)}
+                style={styles.addUserBtnSmall}
+              >
+                <UserPlus size={14} /> + Add User
+              </button>
+            </div>
           </div>
 
           <div style={styles.tableResponsive}>
@@ -1428,45 +1599,128 @@ export default function TechnikPortal() {
                   <th style={styles.th}>Assigned Zone</th>
                   <th style={styles.th}>Date Registered</th>
                   <th style={styles.th}>Status</th>
+                  <th style={styles.th}>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {adminUsersList.map((usr) => (
-                  <tr key={usr.id} style={styles.tr}>
-                    <td style={styles.td}>
-                      <div style={styles.studentNameText}>{usr.name}</div>
-                      <div style={styles.subText}>{usr.id}</div>
-                    </td>
-                    <td style={styles.td}>
-                      <div style={styles.schoolNameText}>{usr.email}</div>
-                      <div style={styles.subText}>{usr.mobile}</div>
-                    </td>
-                    <td style={styles.td}>
-                      <span style={{
-                        display: 'inline-block',
-                        fontSize: '0.75rem',
-                        fontWeight: 700,
-                        color: usr.role.includes('Super') ? '#f97316' : '#2563eb',
-                        background: usr.role.includes('Super') ? '#ffedd5' : '#dbeafe',
-                        padding: '0.2rem 0.6rem',
-                        borderRadius: '6px'
-                      }}>
-                        {usr.role}
-                      </span>
-                    </td>
-                    <td style={styles.td}>
-                      <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#334155' }}>{usr.zone}</div>
-                    </td>
-                    <td style={styles.td}>
-                      <div style={styles.subText}>{usr.addedDate}</div>
-                    </td>
-                    <td style={styles.td}>
-                      <span style={{ ...styles.statusBadge, background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
-                        <CheckCircle2 size={12} style={{ marginRight: '4px' }} /> {usr.status}
-                      </span>
-                    </td>
+                {adminUsersList.length === 0 ? (
+                  <tr>
+                    <td colSpan="7" style={styles.emptyTd}>No portal users found.</td>
                   </tr>
-                ))}
+                ) : (
+                  adminUsersList.map((usr) => (
+                    <tr key={usr.id} style={{ ...styles.tr, opacity: usr.deleted ? 0.65 : 1 }}>
+                      <td style={styles.td}>
+                        <div style={styles.studentNameText}>{usr.name}</div>
+                        <div style={styles.subText}>{usr.id}</div>
+                      </td>
+                      <td style={styles.td}>
+                        <div style={styles.schoolNameText}>{usr.email}</div>
+                        <div style={styles.subText}>{usr.mobile}</div>
+                      </td>
+                      <td style={styles.td}>
+                        <select
+                          value={usr.roleId || usr.role}
+                          disabled={usr.deleted}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const selectedRole = portalRolesList.find(r => r.id === val || r.code === val || r.name === val);
+                            const rId = selectedRole ? selectedRole.id : '';
+                            const rName = selectedRole ? selectedRole.name : val;
+                            handleAssignRole(usr.id, rId, rName);
+                          }}
+                          style={{
+                            fontSize: '0.75rem',
+                            fontWeight: 700,
+                            color: usr.role.includes('Super') ? '#f97316' : '#2563eb',
+                            background: usr.role.includes('Super') ? '#ffedd5' : '#dbeafe',
+                            padding: '0.25rem 0.5rem',
+                            borderRadius: '6px',
+                            border: '1px solid #cbd5e1',
+                            cursor: usr.deleted ? 'not-allowed' : 'pointer',
+                            outline: 'none'
+                          }}
+                        >
+                          {portalRolesList.length > 0 ? (
+                            portalRolesList.map(r => (
+                              <option key={r.id} value={r.id}>{r.name}</option>
+                            ))
+                          ) : (
+                            <>
+                              <option value="Super Admin">Super Admin</option>
+                              <option value="Regional Olympiad Admin">Regional Olympiad Admin</option>
+                              <option value="Pride Award Evaluator">Pride Award Evaluator</option>
+                              <option value="Academic Evaluator">Academic Evaluator</option>
+                              <option value="Exam Center Inspector">Exam Center Inspector</option>
+                            </>
+                          )}
+                        </select>
+                      </td>
+                      <td style={styles.td}>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#334155' }}>{usr.zone}</div>
+                      </td>
+                      <td style={styles.td}>
+                        <div style={styles.subText}>{usr.addedDate}</div>
+                      </td>
+                      <td style={styles.td}>
+                        {usr.deleted ? (
+                          <span style={{ ...styles.statusBadge, background: 'rgba(239, 68, 68, 0.15)', color: '#ef4444', border: '1px solid rgba(239, 68, 68, 0.3)' }}>
+                            <AlertCircle size={12} style={{ marginRight: '4px' }} /> Deactivated
+                          </span>
+                        ) : (
+                          <span style={{ ...styles.statusBadge, background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+                            <CheckCircle2 size={12} style={{ marginRight: '4px' }} /> Active &amp; Verified
+                          </span>
+                        )}
+                      </td>
+                      <td style={styles.td}>
+                        <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                          {usr.deleted ? (
+                            <button
+                              onClick={() => handleRestoreUser(usr)}
+                              title="Restore deactivated portal user"
+                              style={{
+                                padding: '0.35rem 0.65rem',
+                                fontSize: '0.75rem',
+                                fontWeight: 600,
+                                borderRadius: '6px',
+                                border: '1px solid #10b981',
+                                background: '#ecfdf5',
+                                color: '#059669',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px'
+                              }}
+                            >
+                              <RotateCcw size={12} /> Restore
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => handleSoftDeleteUser(usr)}
+                              title="Deactivate (soft-delete) portal user"
+                              style={{
+                                padding: '0.35rem 0.65rem',
+                                fontSize: '0.75rem',
+                                fontWeight: 600,
+                                borderRadius: '6px',
+                                border: '1px solid #fecaca',
+                                background: '#fff1f2',
+                                color: '#e11d48',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px'
+                              }}
+                            >
+                              <Trash2 size={12} /> Deactivate
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -1916,14 +2170,31 @@ export default function TechnikPortal() {
                 <div style={styles.formField}>
                   <label style={styles.formLabel}>Assigned Access Role</label>
                   <select 
-                    value={newAdminUser.role}
-                    onChange={(e) => setNewAdminUser({ ...newAdminUser, role: e.target.value })}
+                    value={newAdminUser.roleId || newAdminUser.role}
+                    onChange={(e) => {
+                      const selectedVal = e.target.value;
+                      const selectedR = portalRolesList.find(r => r.id === selectedVal || r.name === selectedVal || r.code === selectedVal);
+                      setNewAdminUser({
+                        ...newAdminUser,
+                        role: selectedR ? selectedR.name : selectedVal,
+                        roleId: selectedR ? selectedR.id : ''
+                      });
+                    }}
                     style={styles.modalSelect}
                   >
-                    <option value="Super Admin">Super Admin</option>
-                    <option value="Regional Olympiad Admin">Regional Olympiad Admin</option>
-                    <option value="Pride Award Evaluator">Pride Award Evaluator</option>
-                    <option value="Exam Center Inspector">Exam Center Inspector</option>
+                    {portalRolesList.length > 0 ? (
+                      portalRolesList.map(r => (
+                        <option key={r.id} value={r.id}>{r.name} ({r.code})</option>
+                      ))
+                    ) : (
+                      <>
+                        <option value="Super Admin">Super Admin</option>
+                        <option value="Regional Olympiad Admin">Regional Olympiad Admin</option>
+                        <option value="Pride Award Evaluator">Pride Award Evaluator</option>
+                        <option value="Academic Evaluator">Academic Evaluator</option>
+                        <option value="Exam Center Inspector">Exam Center Inspector</option>
+                      </>
+                    )}
                   </select>
                 </div>
 
@@ -1976,6 +2247,157 @@ export default function TechnikPortal() {
               </div>
             </form>
 
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: PORTAL ROLES MANAGEMENT (Strictly for Technik Portal users)       */}
+      {/* ========================================================================= */}
+      {showRolesModal && (
+        <div style={styles.modalOverlay}>
+          <div style={{ ...styles.addUserModalCard, maxWidth: '720px' }}>
+            <div style={styles.modalHeaderRow}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Shield size={22} color="#6366f1" />
+                <div>
+                  <h3 style={styles.modalHeaderTitle}>Technik Portal Roles Management</h3>
+                  <span style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                    Roles created here apply ONLY to Technik Portal staff/admin accounts and not to schools or students.
+                  </span>
+                </div>
+              </div>
+              <button 
+                onClick={() => setShowRolesModal(false)}
+                style={styles.closeModalBtn}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{
+              background: '#eff6ff',
+              border: '1px solid #bfdbfe',
+              borderRadius: '8px',
+              padding: '0.75rem 1rem',
+              marginBottom: '1.25rem',
+              fontSize: '0.8rem',
+              color: '#1e40af',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px'
+            }}>
+              <ShieldAlert size={18} color="#2563eb" />
+              <span>
+                <strong>Portal Isolation Enforced:</strong> These roles are marked <code>portal_only = TRUE</code> in the database. School logins (<code>SchoolDetails</code>) and student logins (<code>StudentDetails</code>) cannot be assigned these roles.
+              </span>
+            </div>
+
+            {/* List of Roles */}
+            <div style={{ maxHeight: '260px', overflowY: 'auto', marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              {portalRolesList.length === 0 ? (
+                <div style={{ textAlign: 'center', color: '#64748b', padding: '1rem', fontSize: '0.85rem' }}>
+                  No roles found. Loading roles...
+                </div>
+              ) : (
+                portalRolesList.map(role => (
+                  <div key={role.id} style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    padding: '0.75rem 1rem',
+                    borderRadius: '8px',
+                    border: '1px solid #e2e8f0',
+                    background: '#f8fafc'
+                  }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0f172a' }}>{role.name}</span>
+                        <span style={{ fontSize: '0.72rem', background: '#e0e7ff', color: '#4338ca', padding: '0.15rem 0.5rem', borderRadius: '4px', fontWeight: 600 }}>{role.code}</span>
+                        <span style={{ fontSize: '0.68rem', background: '#dcfce7', color: '#15803d', padding: '0.15rem 0.4rem', borderRadius: '4px', fontWeight: 700 }}>PORTAL ONLY</span>
+                      </div>
+                      <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '2px' }}>{role.description || 'Standard portal role for Technik Olympiad operations.'}</div>
+                    </div>
+                    {role.code !== 'SUPER_ADMIN' && (
+                      <button
+                        onClick={() => handleDeletePortalRole(role)}
+                        title="Delete Role"
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: '#ef4444',
+                          cursor: 'pointer',
+                          padding: '0.25rem'
+                        }}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Create New Portal Role Form */}
+            <form onSubmit={handleCreatePortalRole} style={{ borderTop: '1px solid #e2e8f0', paddingTop: '1rem' }}>
+              <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0f172a', marginBottom: '0.75rem' }}>
+                + Add New Technik Portal Role
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                <div>
+                  <label style={styles.formLabel}>Role Name <span style={{ color: '#ef4444' }}>*</span></label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Lead Academic Auditor"
+                    value={newPortalRole.name}
+                    onChange={(e) => setNewPortalRole({ ...newPortalRole, name: e.target.value })}
+                    style={styles.modalInput}
+                    required
+                  />
+                </div>
+                <div>
+                  <label style={styles.formLabel}>Role Code <span style={{ color: '#ef4444' }}>*</span></label>
+                  <input
+                    type="text"
+                    placeholder="e.g. ACADEMIC_AUDITOR"
+                    value={newPortalRole.code}
+                    onChange={(e) => setNewPortalRole({ ...newPortalRole, code: e.target.value.toUpperCase().replace(/\s+/g, '_') })}
+                    style={styles.modalInput}
+                    required
+                  />
+                </div>
+              </div>
+              <div style={{ marginBottom: '1rem' }}>
+                <label style={styles.formLabel}>Description</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Audits question papers and student evaluation records"
+                  value={newPortalRole.description}
+                  onChange={(e) => setNewPortalRole({ ...newPortalRole, description: e.target.value })}
+                  style={styles.modalInput}
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowRolesModal(false)}
+                  style={styles.cancelBtn}
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreatingRole}
+                  style={{
+                    ...styles.submitUserBtn,
+                    background: 'linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)',
+                    opacity: isCreatingRole ? 0.7 : 1
+                  }}
+                >
+                  {isCreatingRole ? 'Creating...' : '+ Create Role'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

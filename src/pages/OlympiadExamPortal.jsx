@@ -1912,6 +1912,26 @@ export default function OlympiadExamPortal() {
               </div>
             </div>
 
+            {/* Evaluation & Certificate Timeline Card */}
+            <div style={{
+              marginTop: '18px',
+              padding: '16px 18px',
+              borderRadius: '12px',
+              background: 'rgba(30, 41, 59, 0.6)',
+              border: '1px solid rgba(56, 189, 248, 0.25)',
+              textAlign: 'left'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#38bdf8', fontWeight: 700, fontSize: '14px', marginBottom: '8px' }}>
+                <Clock size={16} />
+                <span>Score Evaluation &amp; Certificate Schedule</span>
+              </div>
+              <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '13px', color: '#cbd5e1', lineHeight: '1.6' }}>
+                <li><strong>Batch Evaluation (Within 3 Days):</strong> Scores are securely evaluated in batches of 100 candidates within 3 days of the scheduled exam date.</li>
+                <li><strong>Official Certificate Generation (Next 2 Days):</strong> Official certificates will be generated from the verified template within 2 days following evaluation.</li>
+                <li><strong>Distribution:</strong> Your certificate will be delivered to your registered email and made available for direct download in both your Student Portal and School Portal.</li>
+              </ul>
+            </div>
+
             <div style={{ display: 'flex', gap: '12px', marginTop: '24px', width: '100%' }}>
               <button
                 type="button"

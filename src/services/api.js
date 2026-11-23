@@ -181,6 +181,21 @@ export async function loginSchoolApi({ email, password, rememberMe = false }) {
 }
 
 /**
+ * Logs a student in with email/rollNo and password. On success, a verification
+ * code has been emailed and the student proceeds to code verification.
+ */
+export async function loginStudentApi({ email, password, rememberMe = false }) {
+  const response = await fetch(`${API_BASE_URL}/api/student/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ email, password, rememberMe })
+  });
+
+  return parseJsonOrThrow(response);
+}
+
+/**
  * Checks whether Microsoft Authenticator has already been set up for an
  * account, so the Code Verification screen knows which options to offer.
  */
@@ -293,6 +308,72 @@ export async function getSchoolStudentsApi({ search = '', gradeLevel = 'All', ye
     credentials: 'include'
   });
 
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Creates a single student record under the school.
+ */
+export async function createSchoolStudentApi(payload) {
+  const response = await fetch(`${API_BASE_URL}/api/school/students`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Updates a student record.
+ */
+export async function updateSchoolStudentApi(studentId, payload) {
+  const response = await fetch(`${API_BASE_URL}/api/school/students/${encodeURIComponent(studentId)}`, {
+    method: 'PUT',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Deletes a student record (soft delete).
+ */
+export async function deleteSchoolStudentApi(studentId) {
+  const response = await fetch(`${API_BASE_URL}/api/school/students/${encodeURIComponent(studentId)}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Bulk deletes multiple student records.
+ */
+export async function bulkDeleteSchoolStudentsApi(ids = []) {
+  const response = await fetch(`${API_BASE_URL}/api/school/students/bulk-delete`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify({ ids })
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Imports students from an Excel/CSV file or parsed JSON array.
+ */
+export async function uploadSchoolStudentsExcelApi(payload) {
+  const isFormData = typeof FormData !== 'undefined' && payload instanceof FormData;
+  const headers = getAuthHeaders(isFormData ? {} : { 'Content-Type': 'application/json' });
+  const response = await fetch(`${API_BASE_URL}/api/school/students/excel`, {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: isFormData ? payload : JSON.stringify(payload)
+  });
   return parseJsonOrThrow(response);
 }
 
@@ -424,8 +505,9 @@ export async function getAdminOlympiadRegistrationsApi() {
   return parseJsonOrThrow(response);
 }
 
-export async function getAdminUsersApi() {
-  const response = await fetch(`${API_BASE_URL}/api/admin/users`, {
+export async function getAdminUsersApi(includeDeleted = false) {
+  const queryStr = includeDeleted ? '?includeDeleted=true' : '';
+  const response = await fetch(`${API_BASE_URL}/api/admin/users${queryStr}`, {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -439,6 +521,75 @@ export async function createAdminUserApi(payload) {
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
     body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function softDeleteAdminUserApi(id) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/users/${id}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function restoreAdminUserApi(id) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/users/${id}/restore`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function assignUserRoleApi(id, { roleId, roleName }) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/users/${id}/role`, {
+    method: 'PATCH',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify({ roleId, roleName })
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Portal Roles Management APIs (Strictly for Technik Portal users, NOT for schools or students)
+ */
+export async function getPortalRolesApi() {
+  const response = await fetch(`${API_BASE_URL}/api/admin/roles`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function createPortalRoleApi(payload) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/roles`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function updatePortalRoleApi(id, payload) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/roles/${id}`, {
+    method: 'PUT',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function deletePortalRoleApi(id) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/roles/${id}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+    credentials: 'include'
   });
   return parseJsonOrThrow(response);
 }
@@ -838,6 +989,103 @@ export async function issueCertificateApi(allocationId, certificateIssued) {
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
     credentials: 'include',
     body: JSON.stringify({ allocationId, certificateIssued })
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Public Olympiad Tests listing for open registration.
+ */
+export async function getPublicOlympiadTestsApi() {
+  const response = await fetch(`${API_BASE_URL}/api/public/olympiad-tests`, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': getCsrfToken()
+    },
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Direct Student Olympiad Registration.
+ */
+export async function registerStudentDirectOlympiadApi(payload) {
+  const response = await fetch(`${API_BASE_URL}/api/student/olympiad/register`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': getCsrfToken()
+    },
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Admin: Get Olympiad Question Reminders before exam start date.
+ */
+export async function getOlympiadQuestionRemindersApi() {
+  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/reminders`, {
+    method: 'GET',
+    headers: getAuthHeaders({}, true),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Admin: Batch evaluate submissions in chunks of 100 students within 3 days of schedule date.
+ */
+export async function batchEvaluateOlympiadSubmissionsApi(testId, { batchSize = 100 } = {}) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/${encodeURIComponent(testId)}/batch-evaluate`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
+    credentials: 'include',
+    body: JSON.stringify({ batchSize })
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Admin: Generate certificates from template within 2 days after evaluation.
+ */
+export async function generateCertificatesForTestApi(testId) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/${encodeURIComponent(testId)}/generate-certificates`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
+    credentials: 'include',
+    body: JSON.stringify({})
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * School: Retrieve all certificates issued to students of this school.
+ */
+export async function getSchoolCertificatesApi(schoolId = '') {
+  const effectiveSchoolId = schoolId || sessionStorage.getItem('technik_school_id') || '';
+  const query = effectiveSchoolId ? `?schoolId=${encodeURIComponent(effectiveSchoolId)}` : '';
+  const response = await fetch(`${API_BASE_URL}/api/school/certificates${query}`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Student: Retrieve certificate for a specific test.
+ */
+export async function getStudentCertificateApi({ studentId = '', testId = '' } = {}) {
+  const params = new URLSearchParams();
+  if (studentId) params.append('studentId', studentId);
+  if (testId) params.append('testId', testId);
+  const response = await fetch(`${API_BASE_URL}/api/student/olympiad/certificate?${params.toString()}`, {
+    method: 'GET',
+    credentials: 'include'
   });
   return parseJsonOrThrow(response);
 }

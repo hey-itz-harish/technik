@@ -1,41 +1,112 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
-import { loginSchoolApi } from '../services/api';
 import {
-  Building2, 
-  Lock, 
-  ArrowRight, 
-  CheckCircle2, 
+  Building2,
+  Lock,
+  ArrowRight,
+  CheckCircle2,
   ShieldCheck,
   KeyRound,
   School,
   AlertCircle,
   Eye,
-  EyeOff
+  EyeOff,
+  GraduationCap,
+  Users,
+  Smartphone,
+  Mail,
+  RotateCcw,
+  Sparkles,
+  ChevronRight,
+  ShieldAlert
 } from 'lucide-react';
+import {
+  loginSchoolApi,
+  loginStudentApi,
+  loginAdminApi,
+  verifyCodeApi,
+  verifyAdminOtpApi,
+  getMfaStatusApi
+} from '../services/api';
 
-export default function Login() {
+export default function Login({ defaultCategory }) {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Read URL query parameter for registration success state
+  // Read URL query parameters (?role=school | student | technik or ?registered=true)
   const queryParams = new URLSearchParams(location.search);
+  const roleParam = queryParams.get('role') || queryParams.get('portal') || queryParams.get('type') || defaultCategory;
   const isJustRegistered = queryParams.get('registered') === 'true';
 
   const initialEmail = location.state?.email || '';
   const initialRegId = location.state?.id || '';
 
-  const [emailOrCode, setEmailOrCode] = useState(initialEmail);
+  // Active Category: 'school' | 'student' | 'technik'
+  const [activeCategory, setActiveCategory] = useState(() => {
+    if (roleParam === 'student' || roleParam === 'students') return 'student';
+    if (roleParam === 'technik' || roleParam === 'admin' || roleParam === 'portal') return 'technik';
+    if (location.pathname.includes('student')) return 'student';
+    if (location.pathname.includes('admin') || location.pathname.includes('technik')) return 'technik';
+    return 'school';
+  });
+
+  // Step: 'credentials' | 'otp'
+  const [authStep, setAuthStep] = useState('credentials');
+
+  // Credentials State
+  const [identifier, setIdentifier] = useState(initialEmail);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
+
+  // 2FA OTP State
+  const [verifiedEmail, setVerifiedEmail] = useState('');
+  const [otp, setOtp] = useState(['', '', '', '', '', '']);
+  const otpInputRefs = useRef([]);
+  const [mfaMode, setMfaMode] = useState('mail'); // 'mail' | 'msauth' (for school MFA)
+  const [msAuthEnabled, setMsAuthEnabled] = useState(false);
+  const [resendTimer, setResendTimer] = useState(60);
+  const [canResend, setCanResend] = useState(false);
+
+  // UI Status
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const [loginSuccessMsg, setLoginSuccessMsg] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
+
+  // Sync category if query param changes
+  useEffect(() => {
+    if (roleParam === 'student' || roleParam === 'students') {
+      setActiveCategory('student');
+    } else if (roleParam === 'technik' || roleParam === 'admin' || roleParam === 'portal') {
+      setActiveCategory('technik');
+    } else if (roleParam === 'school') {
+      setActiveCategory('school');
+    }
+  }, [roleParam]);
+
+  // Handle countdown timer for OTP resend
+  useEffect(() => {
+    let interval = null;
+    if (authStep === 'otp' && resendTimer > 0) {
+      interval = setInterval(() => {
+        setResendTimer((prev) => {
+          if (prev <= 1) {
+            setCanResend(true);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [authStep, resendTimer]);
 
   const clearFieldError = (key) => {
     if (fieldErrors[key]) {
-      setFieldErrors(prev => {
+      setFieldErrors((prev) => {
         const updated = { ...prev };
         delete updated[key];
         return updated;
@@ -43,14 +114,25 @@ export default function Login() {
     }
   };
 
-  const handleLoginSubmit = async (e) => {
+  const switchCategory = (category) => {
+    setActiveCategory(category);
+    setAuthStep('credentials');
+    setLoginError('');
+    setLoginSuccessMsg('');
+    setFieldErrors({});
+    setPassword('');
+    setOtp(['', '', '', '', '', '']);
+  };
+
+  // Submit Step 1: Credentials
+  const handleCredentialsSubmit = async (e) => {
     e.preventDefault();
     const errs = {};
-    if (!emailOrCode.trim()) {
-      errs.emailOrCode = "This field cannot be left empty";
+    if (!identifier.trim()) {
+      errs.identifier = 'This field cannot be left empty';
     }
     if (!password) {
-      errs.password = "This field cannot be left empty";
+      errs.password = 'This field cannot be left empty';
     }
 
     if (Object.keys(errs).length > 0) {
@@ -63,40 +145,236 @@ export default function Login() {
     setLoginError('');
 
     try {
-      const res = await loginSchoolApi({ email: emailOrCode, password, rememberMe });
-      setIsSubmitting(false);
-      // Credentials verified — a code has been emailed. Proceed to
-      // Code Verification to complete login.
-      navigate('/verify-code', {
-        state: { email: res.email || emailOrCode, rememberMe }
-      });
+      if (activeCategory === 'school') {
+        const res = await loginSchoolApi({ email: identifier.trim(), password, rememberMe });
+        const targetEmail = res.email || identifier.trim();
+        setVerifiedEmail(targetEmail);
+
+        // Check if MS Authenticator is set up for this school
+        try {
+          const mfaRes = await getMfaStatusApi({ email: targetEmail });
+          setMsAuthEnabled(!!mfaRes.msAuthEnabled);
+        } catch {
+          setMsAuthEnabled(false);
+        }
+
+        setAuthStep('otp');
+        setResendTimer(60);
+        setCanResend(false);
+        setLoginSuccessMsg(`Verification code sent to ${targetEmail}`);
+      } else if (activeCategory === 'student') {
+        const res = await loginStudentApi({ email: identifier.trim(), password, rememberMe });
+        const targetEmail = res.email || identifier.trim();
+        setVerifiedEmail(targetEmail);
+        setAuthStep('otp');
+        setResendTimer(60);
+        setCanResend(false);
+        setLoginSuccessMsg(`6-digit code sent to registered student email: ${targetEmail}`);
+      } else if (activeCategory === 'technik') {
+        const res = await loginAdminApi({ email: identifier.trim(), password });
+        const targetEmail = res.email || identifier.trim();
+        setVerifiedEmail(targetEmail);
+        setAuthStep('otp');
+        setResendTimer(60);
+        setCanResend(false);
+        setLoginSuccessMsg(`Official admin passcode sent to ${targetEmail}`);
+      }
     } catch (err) {
+      setLoginError(err.message || 'Authentication failed. Please verify credentials and try again.');
+    } finally {
       setIsSubmitting(false);
-      setLoginError(err.message || 'Login failed. Please check your credentials and try again.');
     }
   };
 
+  // Handle OTP individual input change
+  const handleOtpChange = (index, value) => {
+    if (!/^\d*$/.test(value)) return;
+    const newOtp = [...otp];
+    newOtp[index] = value.slice(-1);
+    setOtp(newOtp);
+    setLoginError('');
+
+    if (value && index < 5) {
+      otpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpKeyDown = (index, e) => {
+    if (e.key === 'Backspace' && !otp[index] && index > 0) {
+      otpInputRefs.current[index - 1]?.focus();
+    }
+  };
+
+  const handleOtpPaste = (e) => {
+    e.preventDefault();
+    const pasted = e.clipboardData.getData('text').trim();
+    if (/^\d{6}$/.test(pasted)) {
+      const digits = pasted.split('');
+      setOtp(digits);
+      otpInputRefs.current[5]?.focus();
+    }
+  };
+
+  // Resend OTP Code
+  const handleResendOtp = async () => {
+    if (!canResend) return;
+    setIsSubmitting(true);
+    setLoginError('');
+    try {
+      if (activeCategory === 'school') {
+        await loginSchoolApi({ email: identifier.trim(), password, rememberMe });
+      } else if (activeCategory === 'student') {
+        await loginStudentApi({ email: identifier.trim(), password, rememberMe });
+      } else if (activeCategory === 'technik') {
+        await loginAdminApi({ email: identifier.trim(), password });
+      }
+      setResendTimer(60);
+      setCanResend(false);
+      setLoginSuccessMsg('A fresh verification code has been dispatched to your email.');
+    } catch (err) {
+      setLoginError(err.message || 'Failed to resend code.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Submit Step 2: OTP Verification
+  const handleOtpSubmit = async (e) => {
+    e.preventDefault();
+    const code = otp.join('');
+    if (code.length < 6) {
+      setLoginError('Please enter all 6 digits of the verification code.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    setLoginError('');
+
+    try {
+      if (activeCategory === 'school') {
+        const res = await verifyCodeApi({
+          email: verifiedEmail || identifier.trim(),
+          code,
+          mode: mfaMode,
+          type: 'school',
+          rememberMe
+        });
+        if (res?.csrfToken) sessionStorage.setItem('technik_csrf_token', res.csrfToken);
+        if (res?.token) sessionStorage.setItem('technik_access_token', res.token);
+        if (res?.school?.id) sessionStorage.setItem('technik_school_id', res.school.id);
+        sessionStorage.setItem('technik_school_authenticated', 'true');
+        navigate('/schools');
+      } else if (activeCategory === 'student') {
+        const res = await verifyCodeApi({
+          email: verifiedEmail || identifier.trim(),
+          code,
+          mode: 'mail',
+          type: 'student',
+          rememberMe
+        });
+        if (res?.csrfToken) sessionStorage.setItem('technik_csrf_token', res.csrfToken);
+        if (res?.token) sessionStorage.setItem('technik_access_token', res.token);
+        if (res?.student?.id) sessionStorage.setItem('technik_student_id', res.student.id);
+        sessionStorage.setItem('technik_student_authenticated', 'true');
+        navigate('/dashboard');
+      } else if (activeCategory === 'technik') {
+        const res = await verifyAdminOtpApi({
+          email: verifiedEmail || identifier.trim(),
+          otp: code
+        });
+        if (res?.token) sessionStorage.setItem('technik_admin_access_token', res.token);
+        sessionStorage.setItem('technik_admin_authenticated', 'true');
+        navigate('/admin');
+      }
+    } catch (err) {
+      setLoginError(err.message || 'Invalid verification code. Please check and try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Theme metadata according to category
+  const getCategoryDetails = () => {
+    switch (activeCategory) {
+      case 'student':
+        return {
+          title: 'Student Portal',
+          accentColor: '#10b981',
+          gradientBg: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+          lightBg: 'rgba(16, 185, 129, 0.08)',
+          borderColor: 'rgba(16, 185, 129, 0.3)',
+          icon: <GraduationCap size={22} color="#10b981" />,
+          subtitle: 'Sign in to access exam schedule, view Olympiad scorecards & download awards.',
+          identifierLabel: 'Student Email or Roll Number / ID',
+          identifierPlaceholder: 'e.g. student@gmail.com or OLY-2026-482',
+          badgeText: 'ENROLLED CANDIDATES & STUDENTS',
+          submitBtnText: 'Sign In to Student Portal'
+        };
+      case 'technik':
+        return {
+          title: 'Technik Portal',
+          accentColor: '#ea580c',
+          gradientBg: 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)',
+          lightBg: 'rgba(234, 88, 12, 0.08)',
+          borderColor: 'rgba(234, 88, 12, 0.3)',
+          icon: <ShieldCheck size={22} color="#ea580c" />,
+          subtitle: 'Authorized conducting professionals, exam evaluators & Super Admins.',
+          identifierLabel: 'Official Technik Admin Email',
+          identifierPlaceholder: 'e.g. admin@technikolympiad.com',
+          badgeText: 'CONDUCTING PROFESSIONALS & SUPER ADMINS',
+          submitBtnText: 'Sign In to Technik Portal'
+        };
+      case 'school':
+      default:
+        return {
+          title: 'School Portal',
+          accentColor: '#0284c7',
+          gradientBg: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+          lightBg: 'rgba(2, 132, 199, 0.08)',
+          borderColor: 'rgba(2, 132, 199, 0.3)',
+          icon: <School size={22} color="#0284c7" />,
+          subtitle: 'Sign in to manage student enrollments, submit nominations & evaluate assessments.',
+          identifierLabel: 'Coordinator / School Email or School Code',
+          identifierPlaceholder: 'e.g. coordinator@school.edu.in or SCH-2026-001',
+          badgeText: 'PARTNER INSTITUTION & COORDINATORS',
+          submitBtnText: 'Sign In to School Portal'
+        };
+    }
+  };
+
+  const cat = getCategoryDetails();
+
   return (
     <div style={styles.pageContainer}>
-      
       {/* Background Decorative Accent Gradients */}
-      <div style={styles.bgGradientBlob1} />
+      <div
+        style={{
+          ...styles.bgGradientBlob1,
+          background: `radial-gradient(circle, ${cat.lightBg} 0%, rgba(255,255,255,0) 70%)`
+        }}
+      />
       <div style={styles.bgGradientBlob2} />
 
       <main style={styles.contentWrapper}>
-        
-        {/* TOP INSTITUTIONAL HERO BRANDING */}
+        {/* TOP HERO BRANDING */}
         <div style={styles.brandingHeader}>
-          <div style={styles.badgeCapsule}>
-            <ShieldCheck size={15} color="#38bdf8" />
-            <span>OFFICIAL PARTNER INSTITUTION PORTAL</span>
+          <div
+            style={{
+              ...styles.badgeCapsule,
+              color: cat.accentColor,
+              borderColor: cat.borderColor,
+              background: cat.lightBg
+            }}
+          >
+            {cat.icon}
+            <span>{cat.badgeText}</span>
           </div>
 
           <h1 style={styles.mainTitle}>
-            School Portal <span style={{ color: '#0284c7' }}>Login</span>
+            Technik Unified <span style={{ color: cat.accentColor }}>Portal Login</span>
           </h1>
           <p style={styles.mainSub}>
-            Sign in to manage your school's registered students, track Technik Pride Award nominations, and download official certificates.
+            Secure 2-Factor Authentication gateway for Schools, Students, and Technik Conducting Professionals.
           </p>
         </div>
 
@@ -107,142 +385,388 @@ export default function Login() {
               <CheckCircle2 size={24} color="#16a34a" />
             </div>
             <div>
-              <h4 style={styles.bannerTitle}>School Account Created Successfully!</h4>
+              <h4 style={styles.bannerTitle}>Account Created Successfully!</h4>
               <p style={styles.bannerSub}>
-                Your School Code (<strong>{initialRegId}</strong>) has been generated. Please sign in below to verify your identity via 2-Factor Authentication and access your School Portal.
+                Your Registration ID (<strong>{initialRegId}</strong>) has been generated. Please sign in below to verify your identity via 2-Factor Authentication and access your portal.
               </p>
             </div>
           </div>
         )}
 
-        {/* MAIN LOGIN CARD */}
+        {/* MAIN UNIFIED LOGIN CARD */}
         <div style={styles.loginCard}>
-          
-          <div style={styles.cardHeaderBox} className="login-card-header">
-            <div style={styles.cardHeaderIconCircle}>
-              <School size={24} color="#0284c7" />
-            </div>
-            <div>
-              <h2 style={styles.cardTitle}>School Login</h2>
-              <p style={styles.cardSub}>Enter your registered coordinator email</p>
-            </div>
-          </div>
-
-          <form onSubmit={handleLoginSubmit} style={styles.formStack} noValidate>
-            
-            {loginError && (
-              <div style={styles.errorAlert}>
-                <AlertCircle size={16} color="#dc2626" />
-                <span>{loginError}</span>
-              </div>
-            )}
-
-            {/* Field 1: School Code / Email */}
-            <div style={styles.fieldCol}>
-              <label style={styles.fieldLabel}>
-                Coordinator / School Email <span style={styles.reqStar}>*</span>
-              </label>
-              <div style={styles.inputWrapper}>
-                <Building2 size={18} color={fieldErrors.emailOrCode ? '#ef4444' : '#64748b'} style={styles.inputIcon} />
-                <input
-                  type="email"
-                  placeholder="e.g. coordinator@yourschool.edu.in"
-                  value={emailOrCode}
-                  onChange={(e) => {
-                    setEmailOrCode(e.target.value);
-                    clearFieldError('emailOrCode');
-                  }}
-                  style={{
-                    ...styles.textInput,
-                    ...(fieldErrors.emailOrCode ? styles.inputError : {})
-                  }}
-                />
-              </div>
-              {fieldErrors.emailOrCode && (
-                <span style={styles.fieldError}>{fieldErrors.emailOrCode}</span>
-              )}
-            </div>
-
-            {/* Field 2: Password */}
-            <div style={styles.fieldCol}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <label style={styles.fieldLabel}>
-                  Account Password <span style={styles.reqStar}>*</span>
-                </label>
-                <a href="#forgot" onClick={(e) => { e.preventDefault(); alert("Password reset link dispatched to school coordinator email."); }} style={styles.forgotLink}>
-                  Forgot password?
-                </a>
-              </div>
-              <div style={styles.inputWrapper}>
-                <Lock size={18} color={fieldErrors.password ? '#ef4444' : '#64748b'} style={styles.inputIcon} />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="Enter password"
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    clearFieldError('password');
-                  }}
-                  style={{
-                    ...styles.textInput,
-                    paddingRight: '2.75rem',
-                    ...(fieldErrors.password ? styles.inputError : {})
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  style={styles.passwordToggleBtn}
-                  tabIndex={-1}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                >
-                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-                </button>
-              </div>
-              {fieldErrors.password && (
-                <span style={styles.fieldError}>{fieldErrors.password}</span>
-              )}
-            </div>
-
-            {/* Remember Me & Help Row */}
-            <div style={styles.optionsRow} className="login-options-row">
-              <label style={styles.checkboxLabel}>
-                <input 
-                  type="checkbox" 
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  style={styles.checkboxInput}
-                />
-                <span>Remember this school browser session</span>
-              </label>
-
-              <span style={styles.mfaNoticePill}>
-                <KeyRound size={13} color="#0284c7" /> Requires MFA Verification
-              </span>
-            </div>
-
-            {/* Submit Button */}
-            <button 
-              type="submit" 
-              disabled={isSubmitting}
-              style={styles.submitBtnGold}
+          {/* CATEGORY SWITCHER TABS (School | Student | Technik Portal) */}
+          <div style={styles.categoryTabRow}>
+            <button
+              type="button"
+              onClick={() => switchCategory('school')}
+              style={{
+                ...styles.categoryTabBtn,
+                ...(activeCategory === 'school'
+                  ? {
+                      borderColor: '#0284c7',
+                      background: '#f0f9ff',
+                      color: '#0369a1',
+                      fontWeight: 800,
+                      boxShadow: '0 4px 12px rgba(2, 132, 199, 0.15)'
+                    }
+                  : {})
+              }}
             >
-              {isSubmitting ? 'Authenticating Credentials...' : 'Sign In & Proceed to Verification'}
-              <ArrowRight size={18} />
+              <School size={16} color={activeCategory === 'school' ? '#0284c7' : '#64748b'} />
+              <span>School Portal</span>
             </button>
 
-          </form>
+            <button
+              type="button"
+              onClick={() => switchCategory('student')}
+              style={{
+                ...styles.categoryTabBtn,
+                ...(activeCategory === 'student'
+                  ? {
+                      borderColor: '#10b981',
+                      background: '#ecfdf5',
+                      color: '#047857',
+                      fontWeight: 800,
+                      boxShadow: '0 4px 12px rgba(16, 185, 129, 0.15)'
+                    }
+                  : {})
+              }}
+            >
+              <GraduationCap size={16} color={activeCategory === 'student' ? '#10b981' : '#64748b'} />
+              <span>Student Portal</span>
+            </button>
 
-          {/* Footer Callout: Need Registration? */}
-          <div style={styles.cardFooter}>
-            <p style={styles.footerText}>
-              Don't have a registered school account yet?{' '}
-              <Link to="/register?level=school" style={styles.registerLink}>
-                Register Your School Here &rarr;
-              </Link>
-            </p>
+            <button
+              type="button"
+              onClick={() => switchCategory('technik')}
+              style={{
+                ...styles.categoryTabBtn,
+                ...(activeCategory === 'technik'
+                  ? {
+                      borderColor: '#ea580c',
+                      background: '#fff7ed',
+                      color: '#c2410c',
+                      fontWeight: 800,
+                      boxShadow: '0 4px 12px rgba(234, 88, 12, 0.15)'
+                    }
+                  : {})
+              }}
+            >
+              <ShieldCheck size={16} color={activeCategory === 'technik' ? '#ea580c' : '#64748b'} />
+              <span>Technik Portal</span>
+            </button>
           </div>
 
+          {/* CARD HEADER */}
+          <div style={styles.cardHeaderBox}>
+            <div
+              style={{
+                ...styles.cardHeaderIconCircle,
+                background: cat.lightBg,
+                borderColor: cat.borderColor
+              }}
+            >
+              {cat.icon}
+            </div>
+            <div>
+              <h2 style={styles.cardTitle}>{cat.title} Login</h2>
+              <p style={styles.cardSub}>{cat.subtitle}</p>
+            </div>
+          </div>
+
+          {/* ERROR / SUCCESS ALERTS */}
+          {loginError && (
+            <div style={styles.errorAlert}>
+              <AlertCircle size={16} color="#dc2626" />
+              <span>{loginError}</span>
+            </div>
+          )}
+
+          {loginSuccessMsg && (
+            <div style={styles.successAlert}>
+              <CheckCircle2 size={16} color="#16a34a" />
+              <span>{loginSuccessMsg}</span>
+            </div>
+          )}
+
+          {/* STEP 1: CREDENTIALS FORM */}
+          {authStep === 'credentials' && (
+            <form onSubmit={handleCredentialsSubmit} style={styles.formStack} noValidate>
+              {/* Field 1: Identifier */}
+              <div style={styles.fieldCol}>
+                <label style={styles.fieldLabel}>
+                  {cat.identifierLabel} <span style={styles.reqStar}>*</span>
+                </label>
+                <div style={styles.inputWrapper}>
+                  {activeCategory === 'school' && (
+                    <Building2
+                      size={18}
+                      color={fieldErrors.identifier ? '#ef4444' : '#64748b'}
+                      style={styles.inputIcon}
+                    />
+                  )}
+                  {activeCategory === 'student' && (
+                    <Users
+                      size={18}
+                      color={fieldErrors.identifier ? '#ef4444' : '#64748b'}
+                      style={styles.inputIcon}
+                    />
+                  )}
+                  {activeCategory === 'technik' && (
+                    <ShieldCheck
+                      size={18}
+                      color={fieldErrors.identifier ? '#ef4444' : '#64748b'}
+                      style={styles.inputIcon}
+                    />
+                  )}
+                  <input
+                    type="text"
+                    placeholder={cat.identifierPlaceholder}
+                    value={identifier}
+                    onChange={(e) => {
+                      setIdentifier(e.target.value);
+                      clearFieldError('identifier');
+                    }}
+                    style={{
+                      ...styles.textInput,
+                      ...(fieldErrors.identifier ? styles.inputError : {})
+                    }}
+                  />
+                </div>
+                {fieldErrors.identifier && <span style={styles.fieldError}>{fieldErrors.identifier}</span>}
+              </div>
+
+              {/* Field 2: Password */}
+              <div style={styles.fieldCol}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <label style={styles.fieldLabel}>
+                    Account Password <span style={styles.reqStar}>*</span>
+                  </label>
+                  <a
+                    href="#forgot"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      alert(`Password recovery instructions have been queued for ${identifier || 'your account'}. Please check your registered email.`);
+                    }}
+                    style={{ ...styles.forgotLink, color: cat.accentColor }}
+                  >
+                    Forgot password?
+                  </a>
+                </div>
+                <div style={styles.inputWrapper}>
+                  <Lock
+                    size={18}
+                    color={fieldErrors.password ? '#ef4444' : '#64748b'}
+                    style={styles.inputIcon}
+                  />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    placeholder="Enter password"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      clearFieldError('password');
+                    }}
+                    style={{
+                      ...styles.textInput,
+                      paddingRight: '2.75rem',
+                      ...(fieldErrors.password ? styles.inputError : {})
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    style={styles.passwordToggleBtn}
+                    tabIndex={-1}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </div>
+                {fieldErrors.password && <span style={styles.fieldError}>{fieldErrors.password}</span>}
+              </div>
+
+              {/* Remember Me & MFA Notice */}
+              <div style={styles.optionsRow} className="login-options-row">
+                <label style={styles.checkboxLabel}>
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    style={{ ...styles.checkboxInput, accentColor: cat.accentColor }}
+                  />
+                  <span>Remember this browser session</span>
+                </label>
+
+                <span style={{ ...styles.mfaNoticePill, color: cat.accentColor }}>
+                  <KeyRound size={13} color={cat.accentColor} /> 2FA Protected
+                </span>
+              </div>
+
+              {/* Submit Button */}
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                style={{
+                  ...styles.submitBtnDynamic,
+                  background: cat.gradientBg,
+                  boxShadow: `0 6px 20px ${cat.borderColor}`
+                }}
+              >
+                {isSubmitting ? 'Authenticating Credentials...' : `${cat.submitBtnText} & Continue`}
+                <ArrowRight size={18} />
+              </button>
+            </form>
+          )}
+
+          {/* STEP 2: TWO-FACTOR OTP VERIFICATION */}
+          {authStep === 'otp' && (
+            <form onSubmit={handleOtpSubmit} style={styles.formStack}>
+              <div
+                style={{
+                  background: cat.lightBg,
+                  border: `1px solid ${cat.borderColor}`,
+                  borderRadius: '12px',
+                  padding: '1rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.75rem'
+                }}
+              >
+                <Mail size={22} color={cat.accentColor} />
+                <div style={{ fontSize: '0.84rem', color: '#1e293b' }}>
+                  A one-time verification code has been dispatched to:
+                  <div style={{ fontWeight: 700, color: cat.accentColor, marginTop: '2px' }}>
+                    {verifiedEmail || identifier}
+                  </div>
+                </div>
+              </div>
+
+              {/* If School and MS Authenticator is enabled, allow method toggle */}
+              {activeCategory === 'school' && msAuthEnabled && (
+                <div style={styles.mfaToggleBox}>
+                  <button
+                    type="button"
+                    onClick={() => setMfaMode('mail')}
+                    style={{
+                      ...styles.mfaToggleBtn,
+                      ...(mfaMode === 'mail' ? styles.mfaToggleBtnActive : {})
+                    }}
+                  >
+                    <Mail size={14} /> Email OTP
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMfaMode('msauth')}
+                    style={{
+                      ...styles.mfaToggleBtn,
+                      ...(mfaMode === 'msauth' ? styles.mfaToggleBtnActive : {})
+                    }}
+                  >
+                    <Smartphone size={14} /> Microsoft Authenticator
+                  </button>
+                </div>
+              )}
+
+              {/* 6 Digit OTP Inputs */}
+              <div style={styles.otpInputGroup} onPaste={handleOtpPaste}>
+                {otp.map((digit, idx) => (
+                  <input
+                    key={idx}
+                    ref={(el) => (otpInputRefs.current[idx] = el)}
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={1}
+                    value={digit}
+                    onChange={(e) => handleOtpChange(idx, e.target.value)}
+                    onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                    style={{
+                      ...styles.otpDigitBox,
+                      ...(digit ? { borderColor: cat.accentColor, background: '#ffffff' } : {})
+                    }}
+                  />
+                ))}
+              </div>
+
+              {/* Resend & Timer */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem' }}>
+                <span style={{ color: '#64748b' }}>
+                  {resendTimer > 0 ? (
+                    <>Resend code in <strong>{resendTimer}s</strong></>
+                  ) : (
+                    'Did not receive code?'
+                  )}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleResendOtp}
+                  disabled={!canResend || isSubmitting}
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: canResend ? cat.accentColor : '#94a3b8',
+                    cursor: canResend ? 'pointer' : 'not-allowed',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px'
+                  }}
+                >
+                  <RotateCcw size={13} /> Resend OTP
+                </button>
+              </div>
+
+              {/* Submit OTP Button */}
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                style={{
+                  ...styles.submitBtnDynamic,
+                  background: cat.gradientBg,
+                  boxShadow: `0 6px 20px ${cat.borderColor}`
+                }}
+              >
+                {isSubmitting ? 'Verifying Code...' : `Verify Code & Access ${cat.title}`}
+                <ArrowRight size={18} />
+              </button>
+
+              {/* Return to Credentials / Switch Category */}
+              <button
+                type="button"
+                onClick={() => setAuthStep('credentials')}
+                style={styles.backBtn}
+              >
+                &larr; Back to Credentials / Switch Category
+              </button>
+            </form>
+          )}
+
+          {/* CARD FOOTER CALLOUTS */}
+          <div style={styles.cardFooter}>
+            {activeCategory === 'school' && (
+              <p style={styles.footerText}>
+                Don't have a registered school account yet?{' '}
+                <Link to="/register?level=school" style={{ ...styles.registerLink, color: cat.accentColor }}>
+                  Register Your School Here &rarr;
+                </Link>
+              </p>
+            )}
+            {activeCategory === 'student' && (
+              <p style={styles.footerText}>
+                Looking to participate in Technik Olympiad?{' '}
+                <Link to="/catalog" style={{ ...styles.registerLink, color: cat.accentColor }}>
+                  Explore Tracks &amp; Enrol &rarr;
+                </Link>
+              </p>
+            )}
+            {activeCategory === 'technik' && (
+              <p style={{ ...styles.footerText, fontSize: '0.78rem', color: '#64748b' }}>
+                <ShieldAlert size={14} color="#ea580c" style={{ display: 'inline', verticalAlign: 'middle', marginRight: '4px' }} />
+                Technik Staff Portal is restricted to verified conductors. Soft-deleted accounts are automatically rejected.
+              </p>
+            )}
+          </div>
         </div>
 
         {/* SECURITY FOOTER INFO */}
@@ -252,13 +776,11 @@ export default function Login() {
             <span>256-Bit SSL Encrypted Enterprise Portal</span>
           </div>
           <div style={styles.secItem}>
-            <Lock size={16} color="#38bdf8" />
-            <span>Multi-Factor Authentication (MFA) Protected</span>
+            <Lock size={16} color="#0284c7" />
+            <span>Unified Multi-Factor 2FA Guard</span>
           </div>
         </div>
-
       </main>
-
     </div>
   );
 }
@@ -282,8 +804,8 @@ const styles = {
     width: '450px',
     height: '450px',
     borderRadius: '50%',
-    background: 'radial-gradient(circle, rgba(2, 132, 199, 0.08) 0%, rgba(255,255,255,0) 70%)',
-    pointerEvents: 'none'
+    pointerEvents: 'none',
+    transition: 'background 0.3s ease'
   },
   bgGradientBlob2: {
     position: 'absolute',
@@ -292,11 +814,11 @@ const styles = {
     width: '500px',
     height: '500px',
     borderRadius: '50%',
-    background: 'radial-gradient(circle, rgba(217, 119, 6, 0.07) 0%, rgba(255,255,255,0) 70%)',
+    background: 'radial-gradient(circle, rgba(217, 119, 6, 0.05) 0%, rgba(255,255,255,0) 70%)',
     pointerEvents: 'none'
   },
   contentWrapper: {
-    maxWidth: '540px',
+    maxWidth: '560px',
     width: '100%',
     margin: '0 auto',
     position: 'relative',
@@ -304,21 +826,19 @@ const styles = {
   },
   brandingHeader: {
     textAlign: 'center',
-    marginBottom: '2rem'
+    marginBottom: '1.8rem'
   },
   badgeCapsule: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: '0.4rem',
-    background: 'rgba(2, 132, 199, 0.08)',
     border: '1px solid rgba(2, 132, 199, 0.25)',
-    color: '#0284c7',
     fontSize: '0.78rem',
     fontWeight: 700,
     letterSpacing: '0.05em',
     padding: '0.35rem 0.85rem',
     borderRadius: '20px',
-    marginBottom: '1rem'
+    marginBottom: '0.85rem'
   },
   mainTitle: {
     fontSize: '2.2rem',
@@ -371,22 +891,46 @@ const styles = {
     border: '1px solid #e2e8f0',
     borderRadius: '24px',
     padding: '2.2rem',
-    boxShadow: '0 20px 45px -10px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(0, 0, 0, 0.05)',
+    boxShadow: '0 20px 45px -10px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(0, 0, 0, 0.05)'
+  },
+  categoryTabRow: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(3, 1fr)',
+    gap: '0.5rem',
+    background: '#f8fafc',
+    padding: '0.35rem',
+    borderRadius: '14px',
+    marginBottom: '1.75rem',
+    border: '1px solid #e2e8f0'
+  },
+  categoryTabBtn: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '6px',
+    padding: '0.65rem 0.5rem',
+    borderRadius: '10px',
+    border: '1px solid transparent',
+    background: 'transparent',
+    color: '#64748b',
+    fontSize: '0.82rem',
+    fontWeight: 600,
+    cursor: 'pointer',
+    transition: 'all 0.2s ease',
+    outline: 'none'
   },
   cardHeaderBox: {
     display: 'flex',
     alignItems: 'center',
     gap: '0.85rem',
-    marginBottom: '1.8rem',
+    marginBottom: '1.5rem',
     paddingBottom: '1.2rem',
-    borderBottom: '1px solid #f1f5f9',
-    position: 'relative'
+    borderBottom: '1px solid #f1f5f9'
   },
   cardHeaderIconCircle: {
     width: '46px',
     height: '46px',
     borderRadius: '14px',
-    background: 'rgba(2, 132, 199, 0.1)',
     border: '1px solid rgba(2, 132, 199, 0.2)',
     display: 'flex',
     alignItems: 'center',
@@ -418,7 +962,20 @@ const styles = {
     fontSize: '0.85rem',
     display: 'flex',
     alignItems: 'center',
-    gap: '0.6rem'
+    gap: '0.6rem',
+    marginBottom: '1rem'
+  },
+  successAlert: {
+    background: '#f0fdf4',
+    border: '1px solid #86efac',
+    color: '#166534',
+    padding: '0.75rem 1rem',
+    borderRadius: '10px',
+    fontSize: '0.85rem',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '0.6rem',
+    marginBottom: '1rem'
   },
   fieldCol: {
     display: 'flex',
@@ -466,7 +1023,7 @@ const styles = {
     fontSize: '0.92rem',
     outline: 'none',
     boxSizing: 'border-box',
-    transition: 'all 0.2s',
+    transition: 'all 0.2s'
   },
   inputError: {
     borderColor: '#ef4444 !important',
@@ -481,7 +1038,6 @@ const styles = {
     display: 'block'
   },
   forgotLink: {
-    color: '#0284c7',
     fontSize: '0.8rem',
     fontWeight: 600,
     textDecoration: 'none'
@@ -501,22 +1057,19 @@ const styles = {
     cursor: 'pointer'
   },
   checkboxInput: {
-    accentColor: '#0284c7',
     width: '15px',
     height: '15px',
     cursor: 'pointer'
   },
   mfaNoticePill: {
-    color: '#0284c7',
     fontSize: '0.78rem',
     fontWeight: 600,
     display: 'flex',
     alignItems: 'center',
     gap: '4px'
   },
-  submitBtnGold: {
+  submitBtnDynamic: {
     width: '100%',
-    background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
     border: 'none',
     borderRadius: '12px',
     padding: '0.95rem 1.5rem',
@@ -528,9 +1081,66 @@ const styles = {
     alignItems: 'center',
     justifyContent: 'center',
     gap: '0.6rem',
-    boxShadow: '0 6px 20px rgba(2, 132, 199, 0.35)',
     marginTop: '0.5rem',
     transition: 'all 0.2s'
+  },
+  mfaToggleBox: {
+    display: 'grid',
+    gridTemplateColumns: '1fr 1fr',
+    gap: '0.5rem',
+    background: '#f1f5f9',
+    padding: '0.3rem',
+    borderRadius: '10px'
+  },
+  mfaToggleBtn: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '6px',
+    padding: '0.5rem',
+    border: 'none',
+    background: 'transparent',
+    borderRadius: '8px',
+    fontSize: '0.78rem',
+    fontWeight: 600,
+    color: '#475569',
+    cursor: 'pointer'
+  },
+  mfaToggleBtnActive: {
+    background: '#ffffff',
+    color: '#0f172a',
+    fontWeight: 700,
+    boxShadow: '0 2px 6px rgba(0,0,0,0.06)'
+  },
+  otpInputGroup: {
+    display: 'flex',
+    justifyContent: 'center',
+    gap: '0.6rem',
+    margin: '0.5rem 0'
+  },
+  otpDigitBox: {
+    width: '48px',
+    height: '56px',
+    fontSize: '1.4rem',
+    fontWeight: 800,
+    textAlign: 'center',
+    background: '#f8fafc',
+    border: '1.5px solid #cbd5e1',
+    borderRadius: '12px',
+    color: '#0f172a',
+    outline: 'none',
+    boxSizing: 'border-box'
+  },
+  backBtn: {
+    background: 'transparent',
+    border: 'none',
+    color: '#64748b',
+    fontSize: '0.82rem',
+    fontWeight: 600,
+    cursor: 'pointer',
+    textAlign: 'center',
+    padding: '0.4rem',
+    marginTop: '0.25rem'
   },
   cardFooter: {
     marginTop: '1.8rem',
@@ -544,7 +1154,6 @@ const styles = {
     margin: 0
   },
   registerLink: {
-    color: '#0284c7',
     fontWeight: 700,
     textDecoration: 'none'
   },
@@ -570,16 +1179,12 @@ const styles = {
 if (typeof document !== 'undefined') {
   let styleSheet = document.getElementById('login-responsive-styles');
   if (!styleSheet) {
-    styleSheet = document.createElement("style");
+    styleSheet = document.createElement('style');
     styleSheet.id = 'login-responsive-styles';
     document.head.appendChild(styleSheet);
   }
   styleSheet.innerText = `
     @media (max-width: 540px) {
-      .login-card-header {
-        flex-wrap: wrap !important;
-        gap: 0.75rem !important;
-      }
       .login-options-row {
         flex-direction: column !important;
         align-items: flex-start !important;

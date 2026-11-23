@@ -122,7 +122,10 @@ function AppContent({ registrations, selectedTrack, setSelectedTrack, handleRegi
           <Route path="/activation-pending" element={<ActivationPending />} />
           <Route path="/mfa-setup" element={<MfaSetup />} />
           <Route path="/login" element={<Login />} />
-          <Route path="/school-login" element={<Login />} />
+          <Route path="/school-login" element={<Login defaultCategory="school" />} />
+          <Route path="/student-login" element={<Login defaultCategory="student" />} />
+          <Route path="/admin-login" element={<Login defaultCategory="technik" />} />
+          <Route path="/portal-login" element={<Login />} />
           <Route path="/verify-code" element={<CodeVerification />} />
           <Route path="/awards" element={<Awards />} />
           <Route path="/verification" element={<Verification registrations={registrations} />} />

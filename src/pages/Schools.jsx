@@ -30,6 +30,8 @@ import {
 } from 'lucide-react';
 import SkillCompassModal from '../components/SkillCompassModal';
 import AcademicAssessmentEvaluation from '../components/AcademicAssessmentEvaluation';
+import StudentManager from '../components/StudentManager';
+import SearchableSelect from '../components/SearchableSelect';
 import {
   API_BASE_URL,
   getSchoolProfileApi,
@@ -37,7 +39,9 @@ import {
   getPrideNominationsApi,
   nominatePrideStudentsApi,
   uploadNominationDocumentApi,
-  registerOlympiadStudentsApi
+  registerOlympiadStudentsApi,
+  getPublicOlympiadTestsApi,
+  getSchoolCertificatesApi
 } from '../services/api';
 
 // Helper to determine if class is junior or senior
@@ -56,36 +60,91 @@ const isJuniorGrade = (gradeStr = '', catStr = '') => {
     combined.includes('class v');
 };
 
-// Pride Award Category Dependent Achievement / Talent Options
-const PRIDE_ACADEMIC_INNOVATION_OPTIONS = [
-  'Academics',
-  'Science',
-  'Robotics',
-  'Coding',
-  'AI',
-  'Projects',
-  'Inventions',
-  'Quiz',
-  'Olympiads',
-  'Communication',
-  'Other Knowledge-Based Achievements'
+// Technik Pride Award: 4 Categories from the official brochure
+export const PRIDE_CATEGORIES = [
+  {
+    id: 'Academics',
+    name: '1. Academic Excellence',
+    umbrella: 'Academic & Innovative Excellence',
+    description: 'Outstanding scholastic achievements, academic mastery, Olympiads & quizzes',
+    options: [
+      'Academics & Scholastic Mastery',
+      'Science & Mathematics Excellence',
+      'Olympiads & Competitive Exams',
+      'Inter-School Quiz Competitions',
+      'Literature & Language Proficiency',
+      'Problem-Solving & Critical Thinking'
+    ],
+    acceptedProof: 'Project report, competition records, mark sheets, teacher observation log'
+  },
+  {
+    id: 'Innovation',
+    name: '2. Science & Tech Innovation',
+    umbrella: 'Academic & Innovative Excellence',
+    description: 'Science & tech projects, working prototypes, robotics, AI & inventions',
+    options: [
+      'Science & Tech Projects',
+      'Working Prototype / Demonstration',
+      'Robotics & Automation',
+      'Coding, Web & App Development',
+      'AI & Machine Learning Projects',
+      'Inventions & Innovative Solutions'
+    ],
+    acceptedProof: 'Project report, working prototype demo photos/videos, research abstract'
+  },
+  {
+    id: 'Talent',
+    name: '3. Talent Excellence (Arts, Music & Sports)',
+    umbrella: 'Talent & Social Excellence',
+    description: 'Arts, vocal/instrumental music, sports, athletics, public speaking & creative talent',
+    options: [
+      'Sports & Athletics Achievement',
+      'Arts, Drawing & Painting',
+      'Vocal / Instrumental Music',
+      'Dance & Performing Arts',
+      'Public Speaking, Debate & Elocution',
+      'Creative Writing & Poetry'
+    ],
+    acceptedProof: 'Event photographs, performance videos, awards, certificates'
+  },
+  {
+    id: 'Social',
+    name: '4. Social Service & Leadership',
+    umbrella: 'Talent & Social Excellence',
+    description: 'Community service, school leadership, environmental initiatives & social impact',
+    options: [
+      'Community Service & Social Welfare',
+      'School & Student Council Leadership',
+      'Environmental & Green Initiatives',
+      'NGO Collaboration & Volunteering',
+      'Peer Mentoring & Inclusivity Projects',
+      'Civic Awareness & Community Impact'
+    ],
+    acceptedProof: 'Evidence of community impact, appreciation letters from NGOs/local bodies, service logs'
+  }
 ];
 
-const PRIDE_TALENT_SOCIAL_OPTIONS = [
-  'Sports Achievement',
-  'Dance',
-  'Music',
-  'Drawing / Painting',
-  'Performing Arts',
-  'Literary Talent',
-  'Public Speaking / Debate',
-  'Leadership',
-  'Community Service',
-  'Environmental Initiative',
-  'Social Impact Project',
-  'Cultural Achievement',
-  'Other Exceptional Talent'
+// 4 Nomination Tiers from brochure (Playschool to Class 12 - up to 2 students in each = 8 students)
+export const PRIDE_TIERS = [
+  { name: 'Foundation', grades: 'Playschool–Class 2', max: 2, desc: 'Playschool, LKG, UKG, Class 1 & 2' },
+  { name: 'Preparatory', grades: 'Classes 3–5', max: 2, desc: 'Class 3, 4 & 5' },
+  { name: 'Aspire', grades: 'Classes 6–8', max: 2, desc: 'Class 6, 7 & 8' },
+  { name: 'Aspire Plus', grades: 'Classes 9–12', max: 2, desc: 'Class 9, 10, 11 & 12' }
 ];
+
+export const getNominationTier = (classStr = '') => {
+  const c = classStr.toLowerCase();
+  if (c.includes('play') || c.includes('lkg') || c.includes('ukg') || c.includes('grade 1') || c.includes('grade 2') || c.includes('class 1') || c.includes('class 2') || c.includes('class i') || c.includes('class ii')) {
+    return 'Foundation (Playschool–Class 2)';
+  }
+  if (c.includes('grade 3') || c.includes('grade 4') || c.includes('grade 5') || c.includes('class 3') || c.includes('class 4') || c.includes('class 5') || c.includes('class iii') || c.includes('class iv') || c.includes('class v')) {
+    return 'Preparatory (Classes 3–5)';
+  }
+  if (c.includes('grade 6') || c.includes('grade 7') || c.includes('grade 8') || c.includes('class 6') || c.includes('class 7') || c.includes('class 8') || c.includes('class vi') || c.includes('class vii') || c.includes('class viii')) {
+    return 'Aspire (Classes 6–8)';
+  }
+  return 'Aspire Plus (Classes 9–12)';
+};
 
 export default function Schools() {
   const navigate = useNavigate();
@@ -214,8 +273,28 @@ export default function Schools() {
   const [loadingPride, setLoadingPride] = useState(false);
   const [submittedRoster, setSubmittedRoster] = useState([]);
   const [prideNominations, setPrideNominations] = useState([]);
+  const [availableTests, setAvailableTests] = useState([]);
+  const [selectedOlympiadTestId, setSelectedOlympiadTestId] = useState('');
   // Additional Data & Skill Compass Modal State
   const [selectedStudentForModal, setSelectedStudentForModal] = useState(null);
+
+  // Fetch Public Active Olympiad Tests for registration
+  useEffect(() => {
+    async function loadTests() {
+      try {
+        const res = await getPublicOlympiadTestsApi();
+        if (res && Array.isArray(res.tests)) {
+          setAvailableTests(res.tests);
+          if (res.tests.length > 0) {
+            setSelectedOlympiadTestId(res.tests[0].id);
+          }
+        }
+      } catch (e) {
+        // Fallback
+      }
+    }
+    loadTests();
+  }, []);
 
   // Fetch School Profile using dedicated GET API
   useEffect(() => {
@@ -286,12 +365,24 @@ export default function Schools() {
           const formattedDate = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
           return {
             id: st.id,
+            studentId: st.studentId || st.id,
             name: st.studentName,
+            studentName: st.studentName,
+            rollNo: st.rollNo || '',
             grade: st.grade,
-            track: st.category || 'Robotics Olympiad',
+            section: st.section || '',
+            gender: st.gender || 'Not specified',
+            fatherName: st.fatherName || '',
+            motherName: st.motherName || '',
+            parentMobile: st.parentMobile || '',
+            email: st.email || '',
+            address: st.address || '',
+            dob: st.dob || '',
+            track: 'Robotics Olympiad',
             date: formattedDate,
-            status: st.status || 'Registered & Verified',
-            year: st.academicYear || d.getFullYear()
+            status: 'Registered & Verified',
+            year: st.academicYear || d.getFullYear(),
+            academicYear: st.academicYear || ''
           };
         });
         setSubmittedRoster(mapped);
@@ -347,7 +438,7 @@ export default function Schools() {
     fetchPrideNominations();
   }, [fetchPrideNominations]);
 
-  // Quota Computation: Max 2 Nominations per School per Academic Year
+  // Quota Computation: Max 8 Nominations per School per Academic Year (4 categories x 2 students)
   const currentYear = 2026;
   const yearNominations = prideNominations.filter(n => (n.academicYear === currentYear || n.dateSubmitted?.includes(String(currentYear))));
   const totalPrideCount = yearNominations.length;
@@ -390,8 +481,8 @@ export default function Schools() {
   const handleAddStudent = () => {
     const isPride = formType === 'pride' || activeTab === 'nominate-pride';
     if (isPride) {
-      if (totalPrideCount + studentList.length >= 2) {
-        alert(`Annual Quota Limit Reached: Maximum 2 nominations allowed per school for the Technik Pride Award in this academic year. (You currently have ${totalPrideCount} registered).`);
+      if (totalPrideCount + studentList.length >= 8) {
+        alert(`Annual Quota Limit Reached: Maximum 8 nominations allowed per school for the Technik Pride Award in this academic year (up to 2 students across each of the 4 categories: Foundation, Preparatory, Aspire, Aspire Plus). You currently have ${totalPrideCount} registered.`);
         return;
       }
     }
@@ -404,8 +495,8 @@ export default function Schools() {
         name: '',
         studentClass: defaultGrade,
         gender: 'Select Gender',
-        category: isPride ? 'Academic & Innovative Excellence' : 'Robotics Olympiad',
-        achievementTitle: isPride ? 'Academics' : '',
+        category: isPride ? 'Academics' : 'Robotics Olympiad',
+        achievementTitle: isPride ? 'Academics & Scholastic Mastery' : '',
         description: '',
         fileName: '',
         filePath: '',
@@ -491,11 +582,11 @@ export default function Schools() {
     setFormErrors({});
     const validStudents = studentList.filter(s => s.name.trim() !== '');
 
-    // Quota validation on submit
+    // Quota validation on submit (Max 8 students across 4 tiers)
     if (currentType === 'pride') {
-      const remainingQuota = Math.max(0, 2 - totalPrideCount);
+      const remainingQuota = Math.max(0, 8 - totalPrideCount);
       if (validStudents.length > remainingQuota) {
-        setSubmitError(`Annual Quota Limit Reached: Maximum 2 nominations allowed per academic year. You have ${totalPrideCount} registered and can nominate at most ${remainingQuota} more.`);
+        setSubmitError(`Annual Quota Limit Reached: Maximum 8 nominations allowed per academic year (up to 2 per category tier: Foundation, Preparatory, Aspire, Aspire Plus). You have ${totalPrideCount} registered and can nominate at most ${remainingQuota} more.`);
         return;
       }
     }
@@ -507,15 +598,21 @@ export default function Schools() {
         const payload = {
           schoolId: activeSchoolId,
           academicYear: currentYear,
-          nominations: validStudents.map(s => ({
-            studentName: s.name,
-            class: s.studentClass,
-            gender: s.gender,
-            achievementCategory: s.category || 'Academic & Innovative Excellence',
-            achievementTitle: s.achievementTitle || (s.category === 'Talent & Social Excellence' ? 'Sports Achievement' : 'Academics'),
-            briefDescription: s.description,
-            supportingDocument: s.filePath || s.fileName || ''
-          }))
+          nominations: validStudents.map(s => {
+            const catObj = PRIDE_CATEGORIES.find(c => c.id === s.category || c.name === s.category) || PRIDE_CATEGORIES[0];
+            return {
+              studentId: s.studentId || '',
+              studentName: s.name,
+              class: s.studentClass,
+              gender: s.gender,
+              nominationTier: getNominationTier(s.studentClass),
+              achievementCategory: catObj.name,
+              awardCategory: catObj.umbrella,
+              achievementTitle: s.achievementTitle || catObj.options[0],
+              briefDescription: s.description,
+              supportingDocument: s.filePath || s.fileName || ''
+            };
+          })
         };
 
         await nominatePrideStudentsApi(payload);
@@ -524,8 +621,10 @@ export default function Schools() {
       } else {
         const payload = {
           schoolId: activeSchoolId,
+          testId: selectedOlympiadTestId || '',
           academicYear: currentYear,
           students: validStudents.map(s => ({
+            studentId: s.studentId || '',
             studentName: s.name,
             class: s.studentClass,
             gender: s.gender,
@@ -547,8 +646,8 @@ export default function Schools() {
           name: '',
           studentClass: 'Grade 4',
           gender: 'Select Gender',
-          category: currentType === 'pride' ? 'Academic & Innovative Excellence' : 'Robotics Olympiad',
-          achievementTitle: currentType === 'pride' ? 'Academics' : '',
+          category: currentType === 'pride' ? 'Academics' : 'Robotics Olympiad',
+          achievementTitle: currentType === 'pride' ? 'Academics & Scholastic Mastery' : '',
           description: '',
           fileName: '',
           filePath: '',
@@ -752,8 +851,8 @@ export default function Schools() {
                 if (studentList.length === 1 && !studentList[0].name) {
                   setStudentList([{
                     ...studentList[0],
-                    category: 'Academic & Innovative Excellence',
-                    achievementTitle: 'Academics'
+                    category: 'Academics',
+                    achievementTitle: 'Academics & Scholastic Mastery'
                   }]);
                 }
               }}
@@ -791,193 +890,37 @@ export default function Schools() {
       </section>
 
       {/* ========================================================================= */}
-      {/* OPTION 1: ALL ENROLLED STUDENTS LIST VIEW (IMAGE 2)                       */}
+      {/* PART 1: STUDENT MANAGEMENT (ADD MANUAL/EXCEL, UPDATE, DELETE/BULK)        */}
       {/* ========================================================================= */}
       {activeTab === 'roster' && (
         <section style={styles.sectionPadding}>
           <div className="container">
-            
-            <div style={styles.rosterCardWrapper}>
-              
-              {/* Header Bar */}
-              <div style={styles.rosterHeaderRow}>
-                <div>
-                  <h2 style={styles.rosterTitle}>Enrolled Students &amp; Achievers List</h2>
-                  <p style={styles.rosterSub}>Manage, search, and export registered students from {schoolProfile.schoolName || 'your school'}.</p>
-                </div>
-                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                  <button 
-                    onClick={() => { setActiveTab('olympiad-reg'); setFormType('olympiad'); setFormSubmitted(false); }} 
-                    style={styles.actionBtnOrange}
-                  >
-                    <BookOpen size={15} /> + Register for Olympiad
-                  </button>
-                  <button 
-                    onClick={() => { setActiveTab('nominate-pride'); setFormType('pride'); setFormSubmitted(false); }} 
-                    style={styles.actionBtnGold}
-                  >
-                    <Trophy size={15} /> + Nominate for Pride Award
-                  </button>
-                </div>
-              </div>
-
-              {/* Roster Controls: Search & Filter (IMAGE 2) */}
-              <div style={styles.rosterControlRow}>
-                <div style={styles.rosterSearchBox}>
-                  <Search size={17} color="#64748b" style={{ marginRight: '0.4rem' }} />
-                  <input
-                    type="text"
-                    placeholder="Search by student name or track..."
-                    value={rosterSearch}
-                    onChange={(e) => setRosterSearch(e.target.value)}
-                    style={styles.rosterSearchInput}
-                  />
-                </div>
-
-                <div style={styles.rosterFilterGroup}>
-                  <label style={styles.filterLabel}>Grade Level:</label>
-                  <select 
-                    value={rosterGradeFilter}
-                    onChange={(e) => setRosterGradeFilter(e.target.value)}
-                    style={styles.selectFilter}
-                  >
-                    <option value="All">All Grades</option>
-                    <option value="Jr Level">Junior Level (Grade 3-5)</option>
-                    <option value="Sr Level">Senior Level (Grade 6-8)</option>
-                  </select>
-
-                  <label style={{ ...styles.filterLabel, marginLeft: '0.85rem' }}>Academic Year:</label>
-                  <select 
-                    value={rosterYearFilter}
-                    onChange={(e) => setRosterYearFilter(e.target.value)}
-                    style={styles.selectFilter}
-                  >
-                    <option value="All">All Years</option>
-                    <option value="2026">2026</option>
-                    <option value="2025">2025</option>
-                    <option value="2024">2024</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Enrolled Students Roster Table (IMAGE 2) */}
-              <div style={styles.tableResponsive}>
-                {loadingRoster ? (
-                  <div style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
-                    <Loader2 size={28} className="spin" style={{ margin: '0 auto 0.5rem auto' }} />
-                    <p>Loading student roster...</p>
-                  </div>
-                ) : (
-                  <table style={styles.rosterTable}>
-                    <thead>
-                      <tr style={styles.tableHeaderRow}>
-                        <th style={styles.thCell}>STUDENT NAME</th>
-                        <th style={styles.thCell}>CLASS</th>
-                        <th style={styles.thCell}>CATEGORY / TRACK</th>
-                        <th style={styles.thCell}>ENROLLED DATE</th>
-                        <th style={styles.thCell}>STATUS</th>
-                        <th style={styles.thCell}>ACTIONS</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredRoster.length === 0 ? (
-                        <tr>
-                          <td colSpan="6" style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
-                            No students match the selected filters.
-                          </td>
-                        </tr>
-                      ) : (
-                        filteredRoster.map((st, i) => (
-                          <tr key={st.id || i} style={styles.tableBodyRow}>
-                            <td style={styles.tdCellBold}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                                <div style={{
-                                  ...styles.avatarCircle,
-                                  background: st.track.includes('Pride') ? '#041026' : '#041026',
-                                  color: '#ffffff'
-                                }}>
-                                  {st.name.charAt(0)}
-                                </div>
-                                <span style={{ fontWeight: 700, color: '#0f172a' }}>{st.name}</span>
-                              </div>
-                            </td>
-                            <td style={styles.tdCell}>{st.grade}</td>
-                            <td style={styles.tdCell}>
-                              <span style={st.track.includes('Pride') ? styles.trackBadgeGold : styles.trackBadgeBlue}>
-                                {st.track}
-                              </span>
-                            </td>
-                            <td style={styles.tdCell}>{st.date || '04 Sep 2026'}</td>
-                            <td style={styles.tdCell}>
-                              <span style={{
-                                ...styles.rosterStatusTag,
-                                background: (st.status.toLowerCase().includes('selected')) ? 'rgba(37, 99, 235, 0.1)' :
-                                            (st.status.toLowerCase().includes('participant')) ? 'rgba(100, 116, 139, 0.1)' :
-                                            st.status.includes('Verified') ? 'rgba(22, 163, 74, 0.1)' : 'rgba(249, 115, 22, 0.1)',
-                                color: (st.status.toLowerCase().includes('selected')) ? '#2563eb' :
-                                       (st.status.toLowerCase().includes('participant')) ? '#475569' :
-                                       st.status.includes('Verified') ? '#16a34a' : '#ea580c',
-                                border: `1px solid ${
-                                  (st.status.toLowerCase().includes('selected')) ? 'rgba(37, 99, 235, 0.25)' :
-                                  (st.status.toLowerCase().includes('participant')) ? 'rgba(100, 116, 139, 0.25)' :
-                                  st.status.includes('Verified') ? 'rgba(22, 163, 74, 0.2)' : 'rgba(249, 115, 22, 0.2)'
-                                }`
-                              }}>
-                                {(st.status.toLowerCase().includes('selected')) ? (
-                                  <Star size={13} fill="#2563eb" style={{ marginRight: '4px' }} />
-                                ) : (
-                                  <CheckCircle2 size={13} style={{ marginRight: '4px' }} />
-                                )}
-                                {st.status}
-                              </span>
-                            </td>
-                            <td style={styles.tdCell}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                                <button 
-                                  type="button" 
-                                  style={styles.tableActionBtn}
-                                  onClick={() => alert(`Downloading Admit Card & Examination Pass for ${st.name}`)}
-                                >
-                                  <Download size={13} /> Admit Card
-                                </button>
-                                <button
-                                  type="button"
-                                  style={{
-                                    ...styles.tableActionBtn,
-                                    background: '#eff6ff',
-                                    color: '#1d4ed8',
-                                    borderColor: '#bfdbfe',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '0.35rem',
-                                    fontWeight: 700
-                                  }}
-                                  onClick={() => setSelectedStudentForModal({
-                                    id: st.id,
-                                    studentName: st.name,
-                                    class: st.grade,
-                                    category: st.track,
-                                    achievementCategory: st.track,
-                                    achievementTitle: st.track,
-                                    nominationStatus: st.status,
-                                    schoolName: schoolProfile.schoolName
-                                  })}
-                                  title="Add further student data, file data & access Skill Compass"
-                                >
-                                  <Compass size={13} color="#2563eb" /> Skill Compass
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-
-            </div>
-
+            <StudentManager
+              schoolProfile={schoolProfile}
+              students={submittedRoster}
+              loading={loadingRoster}
+              onRefresh={fetchStudents}
+              onOpenSkillCompass={(st) => setSelectedStudentForModal({
+                id: st.id,
+                studentName: st.studentName || st.name,
+                class: st.grade,
+                category: 'Robotics Olympiad',
+                achievementCategory: 'Robotics Olympiad',
+                achievementTitle: 'Robotics Olympiad',
+                nominationStatus: 'Registered & Verified',
+                schoolName: schoolProfile.schoolName
+              })}
+              onRegisterOlympiad={() => {
+                setActiveTab('olympiad-reg');
+                setFormType('olympiad');
+                setFormSubmitted(false);
+              }}
+              onNominatePride={() => {
+                setActiveTab('nominate-pride');
+                setFormType('pride');
+                setFormSubmitted(false);
+              }}
+            />
           </div>
         </section>
       )}
@@ -1435,61 +1378,91 @@ export default function Schools() {
                 </div>
               </div>
 
-              {/* ANNUAL QUOTA NOTICE BANNER: MAX 2 STUDENTS PER SCHOOL */}
+              {/* ANNUAL QUOTA NOTICE BANNER: MAX 8 STUDENTS PER SCHOOL (4 TIERS X 2 STUDENTS) */}
               <div style={{
                 background: 'linear-gradient(135deg, #fffbe6 0%, #fef3c7 100%)',
                 border: '1px solid #fde047',
                 borderRadius: '14px',
-                padding: '1.1rem 1.4rem',
+                padding: '1.25rem 1.4rem',
                 marginBottom: '1.5rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '1rem',
-                flexWrap: 'wrap',
                 boxShadow: '0 4px 14px rgba(217, 119, 6, 0.08)'
               }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-                  <div style={{
-                    width: '42px',
-                    height: '42px',
-                    borderRadius: '50%',
-                    background: '#d97706',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    boxShadow: '0 3px 8px rgba(217, 119, 6, 0.3)'
-                  }}>
-                    <Trophy size={22} color="#ffffff" />
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '1rem',
+                  flexWrap: 'wrap',
+                  marginBottom: '1rem'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+                    <div style={{
+                      width: '42px',
+                      height: '42px',
+                      borderRadius: '50%',
+                      background: '#d97706',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                      boxShadow: '0 3px 8px rgba(217, 119, 6, 0.3)'
+                    }}>
+                      <Trophy size={22} color="#ffffff" />
+                    </div>
+                    <div>
+                      <h4 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 800, color: '#92400e' }}>
+                        Annual Quota: Limit of 8 Students per School ({currentYear})
+                      </h4>
+                      <p style={{ margin: '3px 0 0 0', fontSize: '0.86rem', color: '#b45309', lineHeight: 1.4 }}>
+                        Each school can nominate up to <strong>8 students</strong> in total &mdash; up to <strong>2 students in each</strong> of the 4 nomination tiers.
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 800, color: '#92400e' }}>
-                      Annual Quota: Limit to 2 Students per School ({currentYear})
-                    </h4>
-                    <p style={{ margin: '3px 0 0 0', fontSize: '0.86rem', color: '#b45309', lineHeight: 1.4 }}>
-                      Each school can nominate a maximum of <strong>2 students</strong> for the Technik Pride Award per academic year.
-                    </p>
+
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <div style={{
+                      background: '#ffffff',
+                      border: '1.5px solid #f59e0b',
+                      padding: '0.45rem 0.85rem',
+                      borderRadius: '30px',
+                      fontSize: '0.82rem',
+                      fontWeight: 800,
+                      color: '#b45309',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      boxShadow: '0 2px 8px rgba(217, 119, 6, 0.12)'
+                    }}>
+                      <Award size={15} color="#d97706" />
+                      <span>Pride Nominations: <strong>{totalPrideCount} / 8 Used</strong></span>
+                    </div>
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                  <div style={{
-                    background: '#ffffff',
-                    border: '1.5px solid #f59e0b',
-                    padding: '0.45rem 0.85rem',
-                    borderRadius: '30px',
-                    fontSize: '0.82rem',
-                    fontWeight: 800,
-                    color: '#b45309',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    boxShadow: '0 2px 8px rgba(217, 119, 6, 0.12)'
-                  }}>
-                    <Award size={15} color="#d97706" />
-                    <span>Pride Award: <strong>{totalPrideCount} / 2 Used</strong></span>
-                  </div>
+                {/* 4 Nomination Tiers Visual Display (from Brochure) */}
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                  gap: '0.65rem',
+                  marginTop: '0.75rem',
+                  paddingTop: '0.75rem',
+                  borderTop: '1px dashed #fcd34d'
+                }}>
+                  {PRIDE_TIERS.map((tier, idx) => (
+                    <div key={idx} style={{
+                      background: '#ffffff',
+                      borderRadius: '8px',
+                      padding: '0.6rem 0.75rem',
+                      border: '1px solid #fde68a',
+                      boxShadow: '0 1px 3px rgba(0,0,0,0.03)'
+                    }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontWeight: 800, fontSize: '0.82rem', color: '#92400e' }}>{tier.name}</span>
+                        <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#d97706', background: '#fef3c7', padding: '1px 6px', borderRadius: '4px' }}>Max {tier.max}</span>
+                      </div>
+                      <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '2px' }}>{tier.grades}</div>
+                    </div>
+                  ))}
                 </div>
               </div>
 
@@ -1632,17 +1605,34 @@ export default function Schools() {
                     </div>
                     <div>
                       <h3 style={styles.sectionHeaderTitle}>Student Nomination Details</h3>
-                      <p style={styles.sectionHeaderSub}>Nominate outstanding students for the Technik Pride Award (Limit 2 students per school).</p>
+                      <p style={styles.sectionHeaderSub}>Nominate outstanding students for the Technik Pride Award (Limit 8 students per school across the 4 tiers).</p>
                     </div>
                   </div>
 
                   {/* DYNAMIC STUDENT CARDS LIST */}
                   <div style={styles.studentCardsList}>
-                    {studentList.map((student, index) => (
+                    {studentList.map((student, index) => {
+                      const selectedCat = PRIDE_CATEGORIES.find(c => c.id === student.category || c.name === student.category) || PRIDE_CATEGORIES[0];
+                      const studentTier = getNominationTier(student.studentClass);
+
+                      return (
                       <div key={student.id} style={styles.studentEntryCard}>
                         
                         <div style={styles.studentEntryHeader}>
-                          <h4 style={styles.studentEntryTitleGold}>Student {index + 1}</h4>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+                            <h4 style={styles.studentEntryTitleGold}>Student {index + 1}</h4>
+                            <span style={{
+                              fontSize: '0.74rem',
+                              color: '#92400e',
+                              background: '#fef3c7',
+                              border: '1px solid #fde68a',
+                              padding: '2px 8px',
+                              borderRadius: '4px',
+                              fontWeight: 700
+                            }}>
+                              Tier: {studentTier} (Max 2)
+                            </span>
+                          </div>
                           {studentList.length > 1 && (
                             <button 
                               type="button" 
@@ -1657,20 +1647,44 @@ export default function Schools() {
 
                         <div style={styles.grid4Col}>
                           <div style={styles.fieldCol}>
-                            <label style={styles.fieldLabel}>Student Name <span style={styles.reqStar}>*</span></label>
-                            <input 
-                              type="text" 
-                              placeholder="Enter student name"
-                              style={{
-                                ...styles.textInput,
-                                ...(formErrors[`student_name_${student.id}`] ? styles.inputError : {})
-                              }}
-                              value={student.name}
-                              onChange={(e) => {
-                                handleStudentChange(student.id, 'name', e.target.value);
-                                clearFormError(`student_name_${student.id}`);
-                              }}
-                            />
+                            <label style={styles.fieldLabel}>Select Enrolled Student <span style={styles.reqStar}>*</span></label>
+                            {submittedRoster.length > 0 ? (
+                              <SearchableSelect
+                                options={submittedRoster.map(s => ({
+                                  label: `${s.studentName || s.name} (${s.grade || s.studentClass || 'N/A'})${s.rollNo ? ` - Roll: ${s.rollNo}` : ''}`,
+                                  value: s.id
+                                }))}
+                                value={student.studentId || ''}
+                                placeholder="Choose enrolled student from roster..."
+                                onChange={(selectedId) => {
+                                  const chosen = submittedRoster.find(s => s.id === selectedId);
+                                  if (chosen) {
+                                    handleStudentChange(student.id, 'studentId', chosen.id);
+                                    handleStudentChange(student.id, 'name', chosen.studentName || chosen.name);
+                                    handleStudentChange(student.id, 'studentClass', chosen.grade || 'Grade 4');
+                                    handleStudentChange(student.id, 'gender', chosen.gender || 'Male');
+                                    clearFormError(`student_name_${student.id}`);
+                                    clearFormError(`student_gender_${student.id}`);
+                                  } else {
+                                    handleStudentChange(student.id, 'studentId', '');
+                                  }
+                                }}
+                              />
+                            ) : (
+                              <input 
+                                type="text" 
+                                placeholder="Enter student name"
+                                style={{
+                                  ...styles.textInput,
+                                  ...(formErrors[`student_name_${student.id}`] ? styles.inputError : {})
+                                }}
+                                value={student.name}
+                                onChange={(e) => {
+                                  handleStudentChange(student.id, 'name', e.target.value);
+                                  clearFormError(`student_name_${student.id}`);
+                                }}
+                              />
+                            )}
                             {formErrors[`student_name_${student.id}`] && (
                               <span style={styles.fieldErrorText}>{formErrors[`student_name_${student.id}`]}</span>
                             )}
@@ -1728,40 +1742,43 @@ export default function Schools() {
                             <label style={styles.fieldLabel}>Pride Award Category <span style={styles.reqStar}>*</span></label>
                             <select 
                               style={styles.selectInput}
-                              value={student.category === 'Talent & Social Excellence' ? 'Talent & Social Excellence' : 'Academic & Innovative Excellence'}
+                              value={student.category || selectedCat.id}
                               onChange={(e) => {
-                                const newCat = e.target.value;
-                                const defaultTalent = newCat === 'Talent & Social Excellence' ? 'Sports Achievement' : 'Academics';
+                                const selectedCatId = e.target.value;
+                                const catObj = PRIDE_CATEGORIES.find(c => c.id === selectedCatId || c.name === selectedCatId) || PRIDE_CATEGORIES[0];
                                 setStudentList(prev => prev.map(s => s.id === student.id ? {
                                   ...s,
-                                  category: newCat,
-                                  achievementTitle: defaultTalent
+                                  category: catObj.id,
+                                  achievementCategory: catObj.name,
+                                  awardTrack: catObj.umbrella,
+                                  achievementTitle: catObj.options[0]
                                 } : s));
                                 clearFormError(`student_cat_${student.id}`);
                                 clearFormError(`student_ach_${student.id}`);
                               }}
                             >
-                              <option value="Academic & Innovative Excellence">1. Academic &amp; Innovative Excellence</option>
-                              <option value="Talent & Social Excellence">2. Talent &amp; Social Excellence</option>
+                              {PRIDE_CATEGORIES.map(c => (
+                                <option key={c.id} value={c.id}>{c.name}</option>
+                              ))}
                             </select>
                           </div>
                         </div>
 
                         <div style={styles.grid3Col}>
                           <div style={styles.fieldCol}>
-                            <label style={styles.fieldLabel}>Achievement / Talent List <span style={styles.reqStar}>*</span></label>
+                            <label style={styles.fieldLabel}>Achievement / Talent Focus <span style={styles.reqStar}>*</span></label>
                             <select
                               style={{
                                 ...styles.selectInput,
                                 ...(formErrors[`student_ach_${student.id}`] ? styles.inputError : {})
                               }}
-                              value={student.achievementTitle || (student.category === 'Talent & Social Excellence' ? 'Sports Achievement' : 'Academics')}
+                              value={student.achievementTitle || selectedCat.options[0]}
                               onChange={(e) => {
                                 handleStudentChange(student.id, 'achievementTitle', e.target.value);
                                 clearFormError(`student_ach_${student.id}`);
                               }}
                             >
-                              {(student.category === 'Talent & Social Excellence' ? PRIDE_TALENT_SOCIAL_OPTIONS : PRIDE_ACADEMIC_INNOVATION_OPTIONS).map(opt => (
+                              {selectedCat.options.map(opt => (
                                 <option key={opt} value={opt}>{opt}</option>
                               ))}
                             </select>
@@ -1791,7 +1808,7 @@ export default function Schools() {
                           </div>
 
                           <div style={styles.fieldCol}>
-                            <label style={styles.fieldLabel}>Supporting Document / Photo</label>
+                            <label style={styles.fieldLabel}>Supporting Document / Proof</label>
                             <div style={styles.fileUploadBox}>
                               <input 
                                 type="file" 
@@ -1812,22 +1829,26 @@ export default function Schools() {
                                 {student.fileName || 'No file chosen'}
                               </span>
                             </div>
-                            <span style={styles.fileHelpText}>Upload certificate/photo (JPG, PNG, PDF | Max 5 MB)</span>
+                            <span style={styles.fileHelpText}>Upload proof (JPG, PNG, PDF | Max 5 MB)</span>
+                            <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '4px', fontStyle: 'italic', lineHeight: 1.3 }}>
+                              {selectedCat.acceptedProof}
+                            </div>
                           </div>
                         </div>
 
                       </div>
-                    ))}
+                    );
+                    })}
                   </div>
 
                   <div style={styles.addBtnRow}>
                     <button 
                       type="button" 
                       onClick={handleAddStudent}
-                      disabled={totalPrideCount + studentList.length >= 2}
+                      disabled={totalPrideCount + studentList.length >= 8}
                       style={{
                         ...styles.addAnotherBtnGold,
-                        ...(totalPrideCount + studentList.length >= 2 ? {
+                        ...(totalPrideCount + studentList.length >= 8 ? {
                           opacity: 0.6,
                           cursor: 'not-allowed',
                           background: '#f1f5f9',
@@ -1838,8 +1859,8 @@ export default function Schools() {
                     >
                       <PlusCircle size={18} />
                       <span>
-                        {totalPrideCount + studentList.length >= 2
-                          ? 'MAX QUOTA REACHED (2/2 STUDENTS)'
+                        {totalPrideCount + studentList.length >= 8
+                          ? 'MAX QUOTA REACHED (8/8 STUDENTS)'
                           : '+ ADD ANOTHER STUDENT'
                         }
                       </span>
@@ -2154,6 +2175,28 @@ export default function Schools() {
                     </div>
                   </div>
 
+                  {/* Active Olympiad Test Selection */}
+                  <div style={{ margin: '1rem 0 1.5rem 0', background: '#fff7ed', padding: '1rem 1.25rem', borderRadius: '12px', border: '1px solid #ffedd5' }}>
+                    <label style={{ display: 'block', fontWeight: 700, fontSize: '0.86rem', color: '#9a3412', marginBottom: '0.4rem' }}>
+                      Select Active Olympiad Test / Examination <span style={{ color: '#ef4444' }}>*</span>
+                    </label>
+                    <select
+                      style={{ ...styles.selectInput, background: '#ffffff', width: '100%', maxWidth: '600px' }}
+                      value={selectedOlympiadTestId}
+                      onChange={(e) => setSelectedOlympiadTestId(e.target.value)}
+                    >
+                      {availableTests.length === 0 ? (
+                        <option value="">National Robotics Olympiad 2026 - Phase 1 (Open for All Schools)</option>
+                      ) : (
+                        availableTests.map(t => (
+                          <option key={t.id} value={t.id}>
+                            {t.title} ({t.track || 'All Tracks'}) {t.registrationEndDate ? `[Reg Closes: ${new Date(t.registrationEndDate).toLocaleDateString()}]` : ''}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+
                   {/* DYNAMIC STUDENT CARDS LIST */}
                   <div style={styles.studentCardsList}>
                     {studentList.map((student, index) => (
@@ -2175,20 +2218,44 @@ export default function Schools() {
 
                         <div style={styles.grid4Col}>
                           <div style={styles.fieldCol}>
-                            <label style={styles.fieldLabel}>Student Name <span style={styles.reqStar}>*</span></label>
-                            <input 
-                              type="text" 
-                              placeholder="Enter student name"
-                              style={{
-                                ...styles.textInput,
-                                ...(formErrors[`student_name_${student.id}`] ? styles.inputError : {})
-                              }}
-                              value={student.name}
-                              onChange={(e) => {
-                                handleStudentChange(student.id, 'name', e.target.value);
-                                clearFormError(`student_name_${student.id}`);
-                              }}
-                            />
+                            <label style={styles.fieldLabel}>Select Enrolled Student <span style={styles.reqStar}>*</span></label>
+                            {submittedRoster.length > 0 ? (
+                              <SearchableSelect
+                                options={submittedRoster.map(s => ({
+                                  label: `${s.studentName || s.name} (${s.grade || s.studentClass || 'N/A'})${s.rollNo ? ` - Roll: ${s.rollNo}` : ''}`,
+                                  value: s.id
+                                }))}
+                                value={student.studentId || ''}
+                                placeholder="Choose enrolled student from roster..."
+                                onChange={(selectedId) => {
+                                  const chosen = submittedRoster.find(s => s.id === selectedId);
+                                  if (chosen) {
+                                    handleStudentChange(student.id, 'studentId', chosen.id);
+                                    handleStudentChange(student.id, 'name', chosen.studentName || chosen.name);
+                                    handleStudentChange(student.id, 'studentClass', chosen.grade || 'Grade 4');
+                                    handleStudentChange(student.id, 'gender', chosen.gender || 'Male');
+                                    clearFormError(`student_name_${student.id}`);
+                                    clearFormError(`student_gender_${student.id}`);
+                                  } else {
+                                    handleStudentChange(student.id, 'studentId', '');
+                                  }
+                                }}
+                              />
+                            ) : (
+                              <input 
+                                type="text" 
+                                placeholder="Enter student name"
+                                style={{
+                                  ...styles.textInput,
+                                  ...(formErrors[`student_name_${student.id}`] ? styles.inputError : {})
+                                }}
+                                value={student.name}
+                                onChange={(e) => {
+                                  handleStudentChange(student.id, 'name', e.target.value);
+                                  clearFormError(`student_name_${student.id}`);
+                                }}
+                              />
+                            )}
                             {formErrors[`student_name_${student.id}`] && (
                               <span style={styles.fieldErrorText}>{formErrors[`student_name_${student.id}`]}</span>
                             )}
