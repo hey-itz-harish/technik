@@ -84,11 +84,10 @@ export default function Footer() {
 
           {/* Col 3 */}
           <div style={styles.col}>
-            <h4 style={styles.colTitle}>PORTALS & ADMIN</h4>
+            <h4 style={styles.colTitle}>PROGRAMS & TRACKS</h4>
             <div style={styles.linkList}>
-              <Link to="/schools" style={styles.linkItem}>School Portal</Link>
-              <Link to="/admin" style={styles.linkItem}>Technik Admin Portal</Link>
               <Link to="/catalog" style={styles.linkItem}>Olympiad Tracks</Link>
+              <Link to="/skill-compass" style={styles.linkItem}>Skill Compass</Link>
               <Link to="/results" style={styles.linkItem}>Results & Verification</Link>
               <Link to="/awards" style={styles.linkItem}>Pride Award Info</Link>
             </div>

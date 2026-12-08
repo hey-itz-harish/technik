@@ -37,8 +37,10 @@ import {
   batchActionAssessmentApi,
   deleteAcademicAssessmentApi
 } from '../services/api';
+import AcademicIntelligenceWorkspace from './AcademicIntelligenceWorkspace';
 
 export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledStudents = [] }) {
+  const [platformMode, setPlatformMode] = useState('v2');
   // Navigation / sub-view state: 'list' | 'create' | 'detail'
   const [view, setView] = useState('list');
   const [assessments, setAssessments] = useState([]);
@@ -495,8 +497,55 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
   const totalStudentsPromoted = assessments.reduce((sum, a) => sum + (a.promoted_students || 0), 0);
   const totalStudentsDebarred = assessments.reduce((sum, a) => sum + (a.debarred_students || 0), 0);
 
+  const modeBar = (
+    <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' }}>
+      <button
+        type="button"
+        onClick={() => setPlatformMode('v2')}
+        style={{
+          padding: '8px 14px',
+          borderRadius: '8px',
+          border: platformMode === 'v2' ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.25)',
+          background: platformMode === 'v2' ? 'rgba(14,165,233,0.2)' : 'rgba(15,23,42,0.7)',
+          color: '#f8fafc',
+          fontWeight: 600,
+          fontSize: '0.84rem',
+          cursor: 'pointer'
+        }}
+      >
+        AI Learning Intelligence Platform (Stages 1–10)
+      </button>
+      <button
+        type="button"
+        onClick={() => setPlatformMode('v1')}
+        style={{
+          padding: '8px 14px',
+          borderRadius: '8px',
+          border: platformMode === 'v1' ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.25)',
+          background: platformMode === 'v1' ? 'rgba(14,165,233,0.2)' : 'rgba(15,23,42,0.7)',
+          color: '#cbd5e1',
+          fontWeight: 500,
+          fontSize: '0.84rem',
+          cursor: 'pointer'
+        }}
+      >
+        Quick Grid Worksheets (Legacy V1)
+      </button>
+    </div>
+  );
+
+  if (platformMode === 'v2') {
+    return (
+      <div>
+        {modeBar}
+        <AcademicIntelligenceWorkspace schoolProfile={schoolProfile} enrolledStudents={enrolledStudents} />
+      </div>
+    );
+  }
+
   return (
     <div style={styles.container}>
+      {modeBar}
       {/* ========================================================================= */}
       {/* TOP HEADER & ACTION BAR                                                   */}
       {/* ========================================================================= */}

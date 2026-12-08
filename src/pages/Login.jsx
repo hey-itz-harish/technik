@@ -335,7 +335,7 @@ export default function Login({ defaultCategory }) {
           icon: <School size={22} color="#0284c7" />,
           subtitle: 'Sign in to manage student enrollments, submit nominations & evaluate assessments.',
           identifierLabel: 'Coordinator / School Email or School Code',
-          identifierPlaceholder: 'e.g. coordinator@school.edu.in or SCH-2026-001',
+          identifierPlaceholder: 'e.g. coordinator@school.edu.in or SCH-CHENNAI-CBSE-A1B2C3',
           badgeText: 'PARTNER INSTITUTION & COORDINATORS',
           submitBtnText: 'Sign In to School Portal'
         };

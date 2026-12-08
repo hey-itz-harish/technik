@@ -1,9 +1,24 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Award, Calendar, FileDown, Lock, ShieldCheck, Sparkles, BookOpen, Compass, Plus, Zap } from 'lucide-react';
+import { getStudentAcademicReportsApi } from '../services/api';
 
 export default function Dashboard({ registrations, onUpdateStage }) {
   const [activeRegId, setActiveRegId] = useState(registrations.length > 0 ? registrations[0].id : null);
+  const [academicReports, setAcademicReports] = useState([]);
+  const [academicPerformance, setAcademicPerformance] = useState([]);
+  const [selectedReportIdx, setSelectedReportIdx] = useState(0);
+
+  React.useEffect(() => {
+    getStudentAcademicReportsApi()
+      .then((res) => {
+        if (res?.success) {
+          setAcademicReports(res.reports || []);
+          setAcademicPerformance(res.academic_performance || []);
+        }
+      })
+      .catch(() => {});
+  }, []);
   
   React.useEffect(() => {
     if (registrations.length > 0 && !activeRegId) {
@@ -375,6 +390,86 @@ export default function Dashboard({ registrations, onUpdateStage }) {
             
           </div>
         )}
+
+        {/* School Academic Learning Intelligence Reports */}
+        <section style={{ marginTop: '2.5rem' }}>
+          <div className="glass-card" style={{ padding: '1.75rem', borderRadius: '18px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '1rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <BookOpen size={20} color="var(--accent)" />
+                <h2 style={{ margin: 0, fontSize: '1.25rem' }}>Academic Learning Intelligence & Study Plan</h2>
+              </div>
+              {academicReports.length > 0 && (
+                <select
+                  value={selectedReportIdx}
+                  onChange={(e) => setSelectedReportIdx(Number(e.target.value))}
+                  style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid rgba(148,163,184,0.35)' }}
+                >
+                  {academicReports.map((r, i) => (
+                    <option key={r.examination_id} value={i}>
+                      {r.examination_name} — {r.subject_name} ({r.marks_obtained}/{r.maximum_marks})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {academicPerformance.length > 0 && (
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '1rem' }}>
+                {academicPerformance.map((p, idx) => (
+                  <span key={idx} className="badge badge-cyan" style={{ fontSize: '0.75rem' }}>
+                    {p.exam_name} (Grid: {p.grid_id})
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {academicReports[selectedReportIdx] ? (() => {
+              const cur = academicReports[selectedReportIdx];
+              const rep = cur.report || {};
+              const mentor = rep.layer6_student_mentor || {};
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', padding: '0.9rem 1.1rem', background: 'rgba(14,165,233,0.08)', borderRadius: '10px' }}>
+                    <div>
+                      <strong>{cur.examination_name}</strong> ({cur.subject_name} • {cur.class_name})
+                      <div style={{ fontSize: '0.82rem', opacity: 0.8 }}>Grid Sheet ID: {cur.grid_sheet_id}</div>
+                    </div>
+                    <div style={{ fontWeight: 700, fontSize: '1.1rem' }}>
+                      Score: {cur.marks_obtained} / {cur.maximum_marks} ({cur.percentage}%)
+                    </div>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+                    <div style={{ padding: '12px', borderRadius: '10px', border: '1px solid rgba(16,185,129,0.35)' }}>
+                      <h4 style={{ margin: '0 0 6px', color: '#059669' }}>What You Understand</h4>
+                      <ul style={{ margin: 0, paddingLeft: '1.1rem' }}>{(mentor.what_student_understands || []).map((x, i) => <li key={i}>{x}</li>)}</ul>
+                    </div>
+                    <div style={{ padding: '12px', borderRadius: '10px', border: '1px solid rgba(245,158,11,0.35)' }}>
+                      <h4 style={{ margin: '0 0 6px', color: '#d97706' }}>Partially Understood</h4>
+                      <ul style={{ margin: 0, paddingLeft: '1.1rem' }}>{(mentor.what_student_partially_understands || []).map((x, i) => <li key={i}>{x}</li>)}</ul>
+                    </div>
+                    <div style={{ padding: '12px', borderRadius: '10px', border: '1px solid rgba(239,68,68,0.35)' }}>
+                      <h4 style={{ margin: '0 0 6px', color: '#dc2626' }}>Needs Revision</h4>
+                      <ul style={{ margin: 0, paddingLeft: '1.1rem' }}>{(mentor.what_student_does_not_understand || []).map((x, i) => <li key={i}>{x}</li>)}</ul>
+                    </div>
+                    <div style={{ padding: '12px', borderRadius: '10px', border: '1px solid rgba(56,189,248,0.35)' }}>
+                      <h4 style={{ margin: '0 0 6px', color: '#0284c7' }}>What to Study Next</h4>
+                      <ul style={{ margin: 0, paddingLeft: '1.1rem' }}>
+                        {(mentor.what_student_should_study || []).map((x, i) => (
+                          <li key={i}><strong>{x.topic}:</strong> {x.concept_explanation || x.learning_objective}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              );
+            })() : (
+              <p style={{ margin: 0, opacity: 0.75, fontSize: '0.9rem' }}>
+                No school academic AI analysis reports have been published for your student profile yet.
+              </p>
+            )}
+          </div>
+        </section>
       </main>
     </div>
   );

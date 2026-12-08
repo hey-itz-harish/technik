@@ -88,11 +88,33 @@ function AppContent({ registrations, selectedTrack, setSelectedTrack, handleRegi
     return () => clearTimeout(timer);
   }, [location.pathname, location.search]);
 
+  const isPortalRoute = (path) => {
+    const current = (path || '').toLowerCase();
+    const portalPrefixes = [
+      '/admin',
+      '/technik-portal',
+      '/admin-login',
+      '/schools',
+      '/school-login',
+      '/olympiad-exam',
+      '/olympiad-test',
+      '/exam-portal',
+      '/student-login',
+      '/dashboard',
+      '/login',
+      '/portal-login',
+      '/mfa-setup',
+      '/activation-pending',
+      '/verify-code'
+    ];
+    return portalPrefixes.some(prefix => current === prefix || current.startsWith(prefix + '/'));
+  };
+
   return (
     <div className="app-container">
       <ScrollToTop />
       {isLoading && <CreativeLoader />}
-      <TopNav />
+      {!isPortalRoute(location.pathname) && <TopNav />}
       <main className="main-content">
         <Routes>
           <Route path="/" element={<Home />} />
@@ -142,7 +164,7 @@ function AppContent({ registrations, selectedTrack, setSelectedTrack, handleRegi
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
-      <Footer />
+      {!isPortalRoute(location.pathname) && <Footer />}
     </div>
   );
 }

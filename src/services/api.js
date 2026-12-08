@@ -97,6 +97,38 @@ export async function registerSchoolApi(payload) {
 }
 
 /**
+ * Register a student by sending POST request to /api/student/register.
+ * Supports both School Connected mode (with schoolCode / schoolId) and Independent mode.
+ */
+export async function registerStudentApi(payload) {
+  const response = await fetch(`${API_BASE_URL}/api/student/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * Verify a school code or school ID for student connection.
+ */
+export async function verifySchoolCodeApi(schoolCode) {
+  if (!schoolCode || !schoolCode.trim()) {
+    throw new Error('Please enter a School Code or School ID.');
+  }
+  const cleanCode = schoolCode.trim();
+  const response = await fetch(`${API_BASE_URL}/api/school/details?schoolCode=${encodeURIComponent(cleanCode)}`, {
+    method: 'GET',
+    headers: { 'Accept': 'application/json' },
+    credentials: 'include'
+  });
+
+  return parseJsonOrThrow(response);
+}
+
+/**
  * Activates a school account using the token from the activation email.
  */
 export async function activateAccountApi({ token, type = 'school' }) {
@@ -1231,8 +1263,262 @@ export async function deleteAcademicAssessmentApi(assessmentId) {
   return parseJsonOrThrow(response);
 }
 
+// ============================================================================
+// ACADEMIC INTELLIGENCE & 9-LAYER CLAUDE EVALUATION PLATFORM APIs (V2)
+// ============================================================================
 
+export async function getAcademicIntelStructureApi() {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/structure`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
 
+export async function createAcademicYearApi(payload) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/years`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
 
+export async function createSchoolClassApi(payload) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/classes`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
 
+export async function createSchoolTeacherApi(payload) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/teachers`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function listIntelExaminationsApi() {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function createIntelExaminationApi(formData) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    credentials: 'include',
+    body: formData
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function getIntelExaminationDetailApi(examId) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function verifyIntelExaminationApi(examId, payload) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/verify`, {
+    method: 'PUT',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function mapExaminationTopicsApi(examId, syllabusFile = null) {
+  const fd = new FormData();
+  if (syllabusFile) fd.append('syllabus', syllabusFile);
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/map-topics`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    credentials: 'include',
+    body: fd
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function verifyQuestionTopicMappingsApi(examId, mappings) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/mappings`, {
+    method: 'PUT',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify({ mappings })
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function generateStudentGridSheetsApi(examId, payload) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/grids/generate`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function listExamGridSheetsApi(examId) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/grids`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function downloadGridArtifactApi(gridId, format = 'pdf', filename = '') {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/grids/${gridId}/download?format=${encodeURIComponent(format)}`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  if (!response.ok) throw new Error('Failed to download grid sheet');
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename || `${gridId}.${format}`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function downloadBulkGridsZipApi(examId, format = 'pdf') {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/grids/bulk-zip?format=${encodeURIComponent(format)}`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  if (!response.ok) throw new Error('Failed to download bulk grid ZIP');
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `Student_Grids_${examId}_${format}.zip`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function bulkUploadEvaluationsApi(examId, formData) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/uploads/bulk`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    credentials: 'include',
+    body: formData
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function listExamEvaluationsApi(examId) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/evaluations`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function manualCorrectEvaluationApi(evalId, payload) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/evaluations/${evalId}/correct`, {
+    method: 'PUT',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function startAnalysisBatchApi(examId) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/analyze`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function getBatchStatusApi(batchId) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/batches/${batchId}`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function controlBatchApi(batchId, action) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/batches/${batchId}/${action}`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function getStudentAnalysisReportApi(examId, studentUuid) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/reports/student/${studentUuid}`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function getTeacherAnalysisReportApi(examId) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/reports/teacher`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function getPrincipalAnalysisReportApi(examId) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/reports/principal`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function getClassAnalysisReportApi(examId) {
+  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/reports/class`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function getStudentAcademicReportsApi() {
+  const response = await fetch(`${API_BASE_URL}/api/student/academic-reports`, {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
 
