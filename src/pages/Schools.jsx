@@ -30,10 +30,12 @@ import {
 } from 'lucide-react';
 import SkillCompassModal from '../components/SkillCompassModal';
 import AcademicAssessmentEvaluation from '../components/AcademicAssessmentEvaluation';
+import SchoolStudyMaterials from '../components/SchoolStudyMaterials';
 import StudentManager from '../components/StudentManager';
 import SearchableSelect from '../components/SearchableSelect';
 import {
   API_BASE_URL,
+  PRIDE_AWARD_API_URL,
   getSchoolProfileApi,
   getSchoolStudentsApi,
   getPrideNominationsApi,
@@ -378,7 +380,7 @@ export default function Schools() {
             email: st.email || '',
             address: st.address || '',
             dob: st.dob || '',
-            track: 'Robotics Olympiad',
+            track: st.track || st.olympiadTrack || '',
             date: formattedDate,
             status: 'Registered & Verified',
             year: st.academicYear || d.getFullYear(),
@@ -884,6 +886,18 @@ export default function Schools() {
               <GraduationCap size={16} color={activeTab === 'academic-assessment' ? '#041026' : '#38bdf8'} />
               <span>Academic Assessment</span>
             </button>
+
+            <button 
+              className="school-tab-btn"
+              style={{
+                ...styles.tabNavBtn,
+                ...(activeTab === 'study-materials' ? styles.tabNavBtnActiveCyan : {})
+              }}
+              onClick={() => setActiveTab('study-materials')}
+            >
+              <BookOpen size={16} color={activeTab === 'study-materials' ? '#041026' : '#fda4af'} />
+              <span>Study Materials</span>
+            </button>
           </div>
 
         </div>
@@ -1112,7 +1126,7 @@ export default function Schools() {
                             <td style={styles.tdCell}>
                               {st.supportingDocument ? (
                                 <a 
-                                  href={st.supportingDocument.startsWith('http') ? st.supportingDocument : `${API_BASE_URL}${st.supportingDocument}`}
+                                  href={st.supportingDocument.startsWith('http') ? st.supportingDocument : `${PRIDE_AWARD_API_URL}${st.supportingDocument}`}
                                   target="_blank" 
                                   rel="noopener noreferrer"
                                   style={{
@@ -2417,6 +2431,17 @@ export default function Schools() {
         </section>
       )}
 
+      {/* ========================================================================= */}
+      {/* OPTION 6: STUDY MATERIALS LIBRARY (PROTECTED TECHNIK WATERMARKED READER)   */}
+      {/* ========================================================================= */}
+      {activeTab === 'study-materials' && (
+        <section style={{ ...styles.sectionPadding, background: '#040d1a', minHeight: '80vh' }}>
+          <div className="container" style={{ maxWidth: 1200, margin: '0 auto', padding: '0 20px' }}>
+            <SchoolStudyMaterials schoolProfile={schoolProfile} />
+          </div>
+        </section>
+      )}
+
       {/* Technik Skill Compass & Student Further Data Modal */}
       {selectedStudentForModal && (
         <SkillCompassModal
@@ -2972,7 +2997,7 @@ const styles = {
   },
   grid3Col: {
     display: 'grid',
-    gridTemplateColumns: '1fr 1.5fr 1fr',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))',
     gap: '1.25rem',
     marginTop: '1rem',
   },

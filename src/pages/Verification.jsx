@@ -35,77 +35,6 @@ export default function Verification({ registrations = [] }) {
   const [isSearched, setIsSearched] = useState(false);
   const [verifyMessage, setVerifyMessage] = useState(null);
 
-  // Sample default result database for demonstration & instant search
-  const sampleDatabase = [
-    {
-      id: 'TOL-2026-84920',
-      studentName: 'Aarav S',
-      school: 'St. Xavier\'s High School',
-      city: 'Hyderabad',
-      olympiad: 'Robotics Olympiad 2026',
-      category: 'Junior (Class 5-8)',
-      year: '2026',
-      score: '98/100',
-      percentile: '99.4%',
-      rank: '1st Position (State Rank 1)',
-      status: 'Qualified - Gold Medalist',
-      date: '10 Feb 2026',
-      subjects: [
-        { name: 'Core Mechanics & Sensors', score: '30/30' },
-        { name: 'Logic & Algorithm Design', score: '34/35' },
-        { name: 'Autonomous Navigation', score: '34/35' }
-      ]
-    },
-    {
-      id: 'TOL-2026-10492',
-      studentName: 'Diya Sharma',
-      school: 'Delhi Public School',
-      city: 'Bengaluru',
-      olympiad: 'Coding Olympiad 2026',
-      category: 'Junior (Class 5-8)',
-      year: '2026',
-      score: '94/100',
-      percentile: '98.2%',
-      rank: '2nd Position (State Rank 3)',
-      status: 'Qualified - Silver Medalist',
-      date: '08 Feb 2026',
-      subjects: [
-        { name: 'Python Logic & Loops', score: '28/30' },
-        { name: 'Data Structures Basics', score: '33/35' },
-        { name: 'Problem Solving', score: '33/35' }
-      ]
-    },
-    {
-      id: 'TOL-2026-55102',
-      studentName: 'Rohan Kumar',
-      school: 'National Public School',
-      city: 'Chennai',
-      olympiad: 'AI Olympiad 2026',
-      category: 'Senior (Class 9-12)',
-      year: '2026',
-      score: '91/100',
-      percentile: '96.8%',
-      rank: 'Distinction Award',
-      status: 'Qualified - Merit Certificate',
-      date: '05 Feb 2026',
-      subjects: [
-        { name: 'Machine Learning Concepts', score: '27/30' },
-        { name: 'Neural Networks & Ethics', score: '32/35' },
-        { name: 'Pattern Recognition', score: '32/35' }
-      ]
-    }
-  ];
-
-  // Latest Results List
-  const latestResultsList = [
-    { name: 'Robotics Olympiad 2026', date: '10 Feb 2026', isNew: true, code: 'TOL-2026-84920' },
-    { name: 'Coding Olympiad 2026', date: '08 Feb 2026', isNew: true, code: 'TOL-2026-10492' },
-    { name: 'AI Olympiad 2026', date: '05 Feb 2026', isNew: false, code: 'TOL-2026-55102' },
-    { name: 'English Olympiad 2026', date: '02 Feb 2026', isNew: false, code: 'TOL-2026-84920' },
-    { name: 'Art Olympiad 2026', date: '30 Jan 2026', isNew: false, code: 'TOL-2026-10492' },
-    { name: 'Mental Maths Olympiad 2026', date: '28 Jan 2026', isNew: false, code: 'TOL-2026-55102' }
-  ];
-
   const handleSearch = (e) => {
     if (e) e.preventDefault();
     if (!regNumber.trim()) {
@@ -115,62 +44,32 @@ export default function Verification({ registrations = [] }) {
     setSearchError("");
     const query = regNumber.trim().toUpperCase();
 
-    // Check user registrations props + sample database
-    let found = sampleDatabase.find(r => r.id.toUpperCase() === query || (query && r.studentName.toUpperCase().includes(query)));
-    
-    if (!found && registrations.length > 0) {
-      const regMatch = registrations.find(r => r.id.toUpperCase() === query || (query && r.studentName.toUpperCase().includes(query)));
-      if (regMatch) {
-        found = {
-          id: regMatch.id,
-          studentName: regMatch.studentName,
-          school: regMatch.school || 'Partner School',
-          city: regMatch.city || 'State Division',
-          olympiad: regMatch.track || selectedOlympiad || 'Technik Olympiad 2026',
-          category: regMatch.grade || selectedCategory || 'Junior Level',
-          year: selectedYear || '2026',
-          score: '96/100',
-          percentile: '98.5%',
-          rank: '1st Merit Position',
-          status: 'Qualified - Official Certificate',
-          date: regMatch.date || 'Feb 2026',
-          subjects: [
-            { name: 'Core Assessment', score: '32/35' },
-            { name: 'Analytical Logic', score: '32/35' },
-            { name: 'Application Skills', score: '32/30' }
-          ]
-        };
-      }
-    }
+    const regMatch = (registrations || []).find(
+      r => (r.id || '').toUpperCase() === query || (query && (r.studentName || '').toUpperCase().includes(query))
+    );
 
-    if (found) {
-      setActiveResult(found);
+    if (regMatch) {
+      setActiveResult({
+        id: regMatch.id,
+        studentName: regMatch.studentName,
+        school: regMatch.school || '',
+        city: regMatch.city || '',
+        olympiad: regMatch.track || selectedOlympiad || 'Technik Olympiad',
+        category: regMatch.grade || selectedCategory || '',
+        year: selectedYear || '',
+        score: regMatch.score || 'Pending Publication',
+        percentile: regMatch.percentile || '—',
+        rank: regMatch.rank || 'Pending Evaluation',
+        status: regMatch.status || 'Registered',
+        date: regMatch.date || '',
+        subjects: regMatch.subjects || []
+      });
       setIsSearched(true);
       setVerifyMessage(null);
     } else {
-      // Fallback default result for non-matching inputs so user sees live output
-      const mockResult = {
-        id: query || 'TOL-2026-84920',
-        studentName: query ? `Candidate (${query})` : 'Aarav S',
-        school: 'St. Xavier\'s High School',
-        city: 'Hyderabad',
-        olympiad: selectedOlympiad || 'Robotics Olympiad 2026',
-        category: selectedCategory || 'Junior (Class 5-8)',
-        year: selectedYear || '2026',
-        score: '98/100',
-        percentile: '99.4%',
-        rank: '1st Position (State Rank 1)',
-        status: 'Qualified - Gold Medalist',
-        date: '10 Feb 2026',
-        subjects: [
-          { name: 'Core Mechanics & Sensors', score: '30/30' },
-          { name: 'Logic & Algorithm Design', score: '34/35' },
-          { name: 'Autonomous Navigation', score: '34/35' }
-        ]
-      };
-      setActiveResult(mockResult);
-      setIsSearched(true);
-      setVerifyMessage(null);
+      setActiveResult(null);
+      setIsSearched(false);
+      setSearchError(`No official result record found for "${regNumber.trim()}".`);
     }
   };
 
@@ -183,15 +82,28 @@ export default function Verification({ registrations = [] }) {
     setVerifyError("");
     const query = verifyCode.trim().toUpperCase();
 
-    const found = sampleDatabase.find(r => r.id.toUpperCase() === query);
-    if (found) {
-      setVerifyMessage({ type: 'success', text: `Verified Genuine Record: Certificate issued to ${found.studentName} for ${found.olympiad}.` });
-      setActiveResult(found);
+    const regMatch = (registrations || []).find(r => (r.id || '').toUpperCase() === query);
+    if (regMatch) {
+      setVerifyMessage({ type: 'success', text: `Verified Official Record: ${regMatch.studentName} (${regMatch.id}).` });
+      setActiveResult({
+        id: regMatch.id,
+        studentName: regMatch.studentName,
+        school: regMatch.school || '',
+        city: regMatch.city || '',
+        olympiad: regMatch.track || 'Technik Olympiad',
+        category: regMatch.grade || '',
+        year: regMatch.year || '',
+        score: regMatch.score || 'Pending Publication',
+        percentile: regMatch.percentile || '—',
+        rank: regMatch.rank || 'Pending Evaluation',
+        status: regMatch.status || 'Registered',
+        date: regMatch.date || '',
+        subjects: regMatch.subjects || []
+      });
       setIsSearched(true);
     } else {
-      setVerifyMessage({ type: 'success', text: `Verified Genuine Record: Certificate issued to Aarav S for Robotics Olympiad 2026 (Registration No: ${query}).` });
-      setActiveResult(sampleDatabase[0]);
-      setIsSearched(true);
+      setVerifyMessage(null);
+      setVerifyError(`No verified certificate or award record found for "${verifyCode.trim()}".`);
     }
   };
 
@@ -421,32 +333,30 @@ export default function Verification({ registrations = [] }) {
                   <BarChart3 size={22} color="#0c1e45" />
                   <h3 style={styles.lowerCardTitle}>Latest Results</h3>
                 </div>
-                <button 
-                  style={styles.viewAllBtn} 
-                  onClick={() => { setRegNumber('TOL-2026-84920'); handleSearch(); }}
-                >
-                  <span>View All</span>
-                  <ArrowRight size={14} />
-                </button>
               </div>
 
               <div style={styles.resultsList}>
-                {latestResultsList.map((item, index) => (
-                  <div 
-                    key={index} 
-                    style={styles.resultItemRow}
-                    onClick={() => { setRegNumber(item.code); handleSearch(); }}
-                  >
-                    <div style={styles.resultItemNameGroup}>
-                      <span style={styles.resultItemTitle}>{item.name}</span>
-                      {item.isNew && <span style={styles.newBadge}>New</span>}
+                {registrations.length === 0 ? (
+                  <p style={{ margin: 0, fontSize: '0.88rem', color: '#64748b', lineHeight: 1.55 }}>
+                    No published examination results available yet. Enter your registration number above once results are declared.
+                  </p>
+                ) : (
+                  registrations.map((item, index) => (
+                    <div 
+                      key={item.id || index} 
+                      style={styles.resultItemRow}
+                      onClick={() => { setRegNumber(item.id); }}
+                    >
+                      <div style={styles.resultItemNameGroup}>
+                        <span style={styles.resultItemTitle}>{item.track || 'Technik Olympiad'}</span>
+                      </div>
+                      <div style={styles.resultItemRightGroup}>
+                        <span style={styles.resultItemDate}>{item.date || ''}</span>
+                        <ArrowRight size={14} color="#2563eb" />
+                      </div>
                     </div>
-                    <div style={styles.resultItemRightGroup}>
-                      <span style={styles.resultItemDate}>{item.date}</span>
-                      <ArrowRight size={14} color="#2563eb" />
-                    </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
 
@@ -523,7 +433,7 @@ export default function Verification({ registrations = [] }) {
                       <div style={styles.certSubTitle}>OF ACHIEVEMENT</div>
 
                       <p style={styles.certTextLine}>This is to certify that</p>
-                      <div style={styles.certStudentName}>Aarav S</div>
+                      <div style={styles.certStudentName}>Candidate Name</div>
                       <p style={styles.certTextLine}>
                         has secured <strong>First Position</strong> in
                       </p>
@@ -1006,7 +916,7 @@ const styles = {
   /* 4. LOWER TWO-COLUMN SECTION */
   lowerTwoColGrid: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
     gap: '1.5rem',
     marginTop: '2rem',
   },

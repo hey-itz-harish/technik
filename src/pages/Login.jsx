@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
+import logoImg from '../assets/logo.png';
 import {
   Building2,
   Lock,
@@ -146,7 +147,7 @@ export default function Login({ defaultCategory }) {
 
     try {
       if (activeCategory === 'school') {
-        const res = await loginSchoolApi({ email: identifier.trim(), password, rememberMe });
+        const res = await loginSchoolApi({ email: identifier.trim(), password });
         const targetEmail = res.email || identifier.trim();
         setVerifiedEmail(targetEmail);
 
@@ -163,7 +164,7 @@ export default function Login({ defaultCategory }) {
         setCanResend(false);
         setLoginSuccessMsg(`Verification code sent to ${targetEmail}`);
       } else if (activeCategory === 'student') {
-        const res = await loginStudentApi({ email: identifier.trim(), password, rememberMe });
+        const res = await loginStudentApi({ email: identifier.trim(), password });
         const targetEmail = res.email || identifier.trim();
         setVerifiedEmail(targetEmail);
         setAuthStep('otp');
@@ -222,9 +223,9 @@ export default function Login({ defaultCategory }) {
     setLoginError('');
     try {
       if (activeCategory === 'school') {
-        await loginSchoolApi({ email: identifier.trim(), password, rememberMe });
+        await loginSchoolApi({ email: identifier.trim(), password });
       } else if (activeCategory === 'student') {
-        await loginStudentApi({ email: identifier.trim(), password, rememberMe });
+        await loginStudentApi({ email: identifier.trim(), password });
       } else if (activeCategory === 'technik') {
         await loginAdminApi({ email: identifier.trim(), password });
       }
@@ -313,11 +314,18 @@ export default function Login({ defaultCategory }) {
       case 'technik':
         return {
           title: 'Technik Portal',
-          accentColor: '#ea580c',
-          gradientBg: 'linear-gradient(135deg, #ea580c 0%, #c2410c 100%)',
-          lightBg: 'rgba(234, 88, 12, 0.08)',
-          borderColor: 'rgba(234, 88, 12, 0.3)',
-          icon: <ShieldCheck size={22} color="#ea580c" />,
+          accentColor: '#4f46e5',
+          gradientBg: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
+          lightBg: '#eef2ff',
+          borderColor: 'rgba(99, 102, 241, 0.35)',
+          icon: <ShieldCheck size={20} color="#4338ca" />,
+          headerVisual: (
+            <img
+              src={logoImg}
+              alt="Technik Olympiad Crest"
+              style={{ width: '32px', height: '32px', objectFit: 'contain' }}
+            />
+          ),
           subtitle: 'Authorized conducting professionals, exam evaluators & Super Admins.',
           identifierLabel: 'Official Technik Admin Email',
           identifierPlaceholder: 'e.g. admin@technikolympiad.com',
@@ -343,17 +351,166 @@ export default function Login({ defaultCategory }) {
   };
 
   const cat = getCategoryDetails();
+  const isTechnikTheme = activeCategory === 'technik';
 
   return (
-    <div style={styles.pageContainer}>
-      {/* Background Decorative Accent Gradients */}
-      <div
-        style={{
-          ...styles.bgGradientBlob1,
-          background: `radial-gradient(circle, ${cat.lightBg} 0%, rgba(255,255,255,0) 70%)`
-        }}
-      />
-      <div style={styles.bgGradientBlob2} />
+    <div
+      className={isTechnikTheme ? 'login-portal-technik-theme' : ''}
+      style={{
+        ...styles.pageContainer,
+        ...(isTechnikTheme
+          ? {
+              background: '#f5f7fb',
+              fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+              isolation: 'isolate'
+            }
+          : {})
+      }}
+    >
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+        input::-ms-reveal,
+        input::-ms-clear {
+          display: none;
+        }
+        .login-portal-technik-theme,
+        .login-portal-technik-theme * {
+          font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+        }
+        @keyframes loginGridDrift {
+          0% { background-position: 0 0; }
+          100% { background-position: 36px 36px; }
+        }
+        @keyframes loginAuroraBreathe {
+          0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.78; }
+          50% { transform: translate3d(24px, 18px, 0) scale(1.08); opacity: 1; }
+        }
+        @keyframes loginAuroraCounter {
+          0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.72; }
+          50% { transform: translate3d(-22px, -16px, 0) scale(1.07); opacity: 0.96; }
+        }
+        @keyframes loginBeamSweepX {
+          0% { transform: translateX(-25%); opacity: 0; }
+          15% { opacity: 0.65; }
+          85% { opacity: 0.65; }
+          100% { transform: translateX(125%); opacity: 0; }
+        }
+        @keyframes loginBeamSweepY {
+          0% { transform: translateY(-25%); opacity: 0; }
+          15% { opacity: 0.5; }
+          85% { opacity: 0.5; }
+          100% { transform: translateY(125%); opacity: 0; }
+        }
+        .login-pro-backdrop {
+          position: fixed;
+          inset: 0;
+          z-index: 0;
+          pointer-events: none;
+          overflow: hidden;
+        }
+        .login-pro-grid {
+          position: absolute;
+          inset: -36px;
+          background-image:
+            linear-gradient(to right, rgba(99, 102, 241, 0.055) 1px, transparent 1px),
+            linear-gradient(to bottom, rgba(99, 102, 241, 0.055) 1px, transparent 1px);
+          background-size: 36px 36px;
+          animation: loginGridDrift 22s linear infinite;
+          -webkit-mask-image: radial-gradient(ellipse 85% 80% at 50% 45%, #000 35%, transparent 100%);
+          mask-image: radial-gradient(ellipse 85% 80% at 50% 45%, #000 35%, transparent 100%);
+        }
+        .login-pro-aurora-indigo {
+          position: absolute;
+          top: -14%;
+          left: 8%;
+          width: 560px;
+          height: 560px;
+          border-radius: 50%;
+          background: radial-gradient(circle, rgba(99, 102, 241, 0.16) 0%, rgba(99, 102, 241, 0.04) 45%, transparent 72%);
+          animation: loginAuroraBreathe 16s ease-in-out infinite;
+        }
+        .login-pro-aurora-violet {
+          position: absolute;
+          bottom: -16%;
+          right: -6%;
+          width: 620px;
+          height: 620px;
+          border-radius: 50%;
+          background: radial-gradient(circle, rgba(168, 85, 247, 0.14) 0%, rgba(217, 70, 239, 0.05) 45%, transparent 72%);
+          animation: loginAuroraCounter 20s ease-in-out infinite;
+        }
+        .login-pro-aurora-sky {
+          position: absolute;
+          top: 28%;
+          right: 14%;
+          width: 380px;
+          height: 380px;
+          border-radius: 50%;
+          background: radial-gradient(circle, rgba(56, 189, 248, 0.09) 0%, transparent 70%);
+          animation: loginAuroraBreathe 24s ease-in-out 3s infinite;
+        }
+        .login-pro-beam-h1 {
+          position: absolute;
+          top: 22%;
+          left: 0;
+          width: 32%;
+          height: 1px;
+          background: linear-gradient(90deg, transparent, rgba(99, 102, 241, 0.45), rgba(139, 92, 246, 0.2), transparent);
+          animation: loginBeamSweepX 12s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        }
+        .login-pro-beam-h2 {
+          position: absolute;
+          top: 72%;
+          left: 0;
+          width: 28%;
+          height: 1px;
+          background: linear-gradient(90deg, transparent, rgba(139, 92, 246, 0.35), rgba(56, 189, 248, 0.25), transparent);
+          animation: loginBeamSweepX 15s cubic-bezier(0.4, 0, 0.2, 1) 5s infinite;
+        }
+        .login-pro-beam-v1 {
+          position: absolute;
+          left: 62%;
+          top: 0;
+          width: 1px;
+          height: 30%;
+          background: linear-gradient(180deg, transparent, rgba(99, 102, 241, 0.35), transparent);
+          animation: loginBeamSweepY 14s cubic-bezier(0.4, 0, 0.2, 1) 2.5s infinite;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .login-pro-grid,
+          .login-pro-aurora-indigo,
+          .login-pro-aurora-violet,
+          .login-pro-aurora-sky,
+          .login-pro-beam-h1,
+          .login-pro-beam-h2,
+          .login-pro-beam-v1 {
+            animation: none !important;
+          }
+        }
+      `}</style>
+
+      {/* Background Decorative Layer */}
+      {isTechnikTheme ? (
+        <div className="login-pro-backdrop" aria-hidden="true">
+          <div className="login-pro-grid" />
+          <div className="login-pro-aurora-indigo" />
+          <div className="login-pro-aurora-violet" />
+          <div className="login-pro-aurora-sky" />
+          <div className="login-pro-beam-h1" />
+          <div className="login-pro-beam-h2" />
+          <div className="login-pro-beam-v1" />
+        </div>
+      ) : (
+        <>
+          <div
+            style={{
+              ...styles.bgGradientBlob1,
+              background: `radial-gradient(circle, ${cat.lightBg} 0%, rgba(255,255,255,0) 70%)`
+            }}
+          />
+          <div style={styles.bgGradientBlob2} />
+        </>
+      )}
 
       <main style={styles.contentWrapper}>
         {/* TOP HERO BRANDING */}
@@ -361,8 +518,8 @@ export default function Login({ defaultCategory }) {
           <div
             style={{
               ...styles.badgeCapsule,
-              color: cat.accentColor,
-              borderColor: cat.borderColor,
+              color: isTechnikTheme ? '#4338ca' : cat.accentColor,
+              borderColor: isTechnikTheme ? '#c7d2fe' : cat.borderColor,
               background: cat.lightBg
             }}
           >
@@ -370,8 +527,26 @@ export default function Login({ defaultCategory }) {
             <span>{cat.badgeText}</span>
           </div>
 
-          <h1 style={styles.mainTitle}>
-            Technik Unified <span style={{ color: cat.accentColor }}>Portal Login</span>
+          <h1
+            style={{
+              ...styles.mainTitle,
+              ...(isTechnikTheme ? { letterSpacing: '-0.03em' } : {})
+            }}
+          >
+            Technik Unified{' '}
+            <span
+              style={
+                isTechnikTheme
+                  ? {
+                      background: 'linear-gradient(135deg, #0f172a 0%, #4338ca 55%, #8b5cf6 100%)',
+                      WebkitBackgroundClip: 'text',
+                      WebkitTextFillColor: 'transparent'
+                    }
+                  : { color: cat.accentColor }
+              }
+            >
+              Portal Login
+            </span>
           </h1>
           <p style={styles.mainSub}>
             Secure 2-Factor Authentication gateway for Schools, Students, and Technik Conducting Professionals.
@@ -444,16 +619,16 @@ export default function Login({ defaultCategory }) {
                 ...styles.categoryTabBtn,
                 ...(activeCategory === 'technik'
                   ? {
-                      borderColor: '#ea580c',
-                      background: '#fff7ed',
-                      color: '#c2410c',
+                      borderColor: '#6366f1',
+                      background: '#eef2ff',
+                      color: '#4338ca',
                       fontWeight: 800,
-                      boxShadow: '0 4px 12px rgba(234, 88, 12, 0.15)'
+                      boxShadow: '0 4px 14px rgba(99, 102, 241, 0.2)'
                     }
                   : {})
               }}
             >
-              <ShieldCheck size={16} color={activeCategory === 'technik' ? '#ea580c' : '#64748b'} />
+              <ShieldCheck size={16} color={activeCategory === 'technik' ? '#4f46e5' : '#64748b'} />
               <span>Technik Portal</span>
             </button>
           </div>
@@ -463,11 +638,12 @@ export default function Login({ defaultCategory }) {
             <div
               style={{
                 ...styles.cardHeaderIconCircle,
-                background: cat.lightBg,
-                borderColor: cat.borderColor
+                background: isTechnikTheme ? '#ffffff' : cat.lightBg,
+                borderColor: isTechnikTheme ? 'rgba(251, 191, 36, 0.65)' : cat.borderColor,
+                boxShadow: isTechnikTheme ? '0 4px 12px rgba(99, 102, 241, 0.16)' : undefined
               }}
             >
-              {cat.icon}
+              {cat.headerVisual || cat.icon}
             </div>
             <div>
               <h2 style={styles.cardTitle}>{cat.title} Login</h2>
@@ -587,18 +763,8 @@ export default function Login({ defaultCategory }) {
                 {fieldErrors.password && <span style={styles.fieldError}>{fieldErrors.password}</span>}
               </div>
 
-              {/* Remember Me & MFA Notice */}
-              <div style={styles.optionsRow} className="login-options-row">
-                <label style={styles.checkboxLabel}>
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    style={{ ...styles.checkboxInput, accentColor: cat.accentColor }}
-                  />
-                  <span>Remember this browser session</span>
-                </label>
-
+              {/* 2FA Notice */}
+              <div style={{ ...styles.optionsRow, justifyContent: 'flex-end' }} className="login-options-row">
                 <span style={{ ...styles.mfaNoticePill, color: cat.accentColor }}>
                   <KeyRound size={13} color={cat.accentColor} /> 2FA Protected
                 </span>
@@ -715,6 +881,19 @@ export default function Login({ defaultCategory }) {
                 >
                   <RotateCcw size={13} /> Resend OTP
                 </button>
+              </div>
+
+              {/* Remember Me (OTP verification step only) */}
+              <div style={styles.optionsRow} className="login-options-row">
+                <label style={styles.checkboxLabel}>
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    style={{ ...styles.checkboxInput, accentColor: cat.accentColor }}
+                  />
+                  <span>Remember this browser session</span>
+                </label>
               </div>
 
               {/* Submit OTP Button */}

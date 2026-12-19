@@ -92,6 +92,7 @@ export default function OlympiadExamPortal() {
   const timeRemainingRef = useRef(3600);
   const currentQIndexRef = useRef(0);
   const answersRef = useRef({});
+  const submitExamRef = useRef(null);
 
   useEffect(() => {
     isBlockedRef.current = isBlocked;
@@ -445,7 +446,7 @@ export default function OlympiadExamPortal() {
         if (prev <= 1) {
           clearInterval(timerInterval);
           if (phase === 'EXAM') {
-            handleFinalSubmit(true); // Auto-submit when time expires
+            submitExamRef.current?.(true); // Auto-submit with latest answersRef when time expires
           }
           return 0;
         }
@@ -589,7 +590,7 @@ export default function OlympiadExamPortal() {
     try {
       const res = await submitExamApi({
         accessCode: examData.accessCode,
-        answers
+        answers: answersRef.current || answers
       });
 
       // Stop screen stream cleanly
@@ -610,6 +611,10 @@ export default function OlympiadExamPortal() {
       setIsSubmitting(false);
     }
   };
+
+  useEffect(() => {
+    submitExamRef.current = handleFinalSubmit;
+  });
 
   // Format seconds into HH:MM:SS
   const formatTime = (secs) => {
@@ -1224,7 +1229,7 @@ export default function OlympiadExamPortal() {
                   <h2 style={{ fontSize: '22px', fontWeight: 800, marginBottom: '8px' }}>Welcome to your Proctored Exam</h2>
                   <p style={{ color: '#94a3b8', marginBottom: '24px', fontSize: '14px' }}>Before you begin, here is a quick guide to help you navigate the exam interface. Read each section carefully.</p>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '16px' }}>
                     {[
                       { icon: '🖥️', title: 'Full-Screen Mode', desc: 'Exam runs in fullscreen. Never exit or you will be flagged.' },
                       { icon: '📡', title: 'Screen Sharing Active', desc: 'Your screen is being shared with the Proctor in real-time.' },
@@ -1433,9 +1438,9 @@ export default function OlympiadExamPortal() {
       {/* ========================================================================= */}
       {phase === 'EXAM' && (
 
-        <div style={styles.examContainer}>
+        <div className="olympiad-exam-container" style={styles.examContainer}>
           {/* Top Proctoring Bar */}
-          <header style={styles.examHeader}>
+          <header className="olympiad-exam-header" style={styles.examHeader}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
               <div style={styles.logoTiny}>
                 <ShieldCheck size={20} color="#06b6d4" />
@@ -1526,9 +1531,9 @@ export default function OlympiadExamPortal() {
           )}
 
           {/* Exam Main Area: Left (Questions) + Right (Sidebar) */}
-          <div style={styles.examBody}>
+          <div className="olympiad-exam-body" style={styles.examBody}>
             {/* Question Workspace */}
-            <main style={styles.questionWorkspace}>
+            <main className="olympiad-exam-workspace" style={styles.questionWorkspace}>
               {currentQ ? (
                 <div style={styles.questionCard}>
                   {/* Question Header */}
@@ -1604,7 +1609,7 @@ export default function OlympiadExamPortal() {
                   </div>
 
                   {/* Action Navigation Footer */}
-                  <div style={styles.qActionFooter}>
+                  <div className="olympiad-exam-footer" style={styles.qActionFooter}>
                     <div style={{ display: 'flex', gap: '10px' }}>
                       <button
                         type="button"
@@ -1659,7 +1664,7 @@ export default function OlympiadExamPortal() {
             </main>
 
             {/* Right Sidebar: Video Feeds & Question Palette */}
-            <aside style={styles.examSidebar}>
+            <aside className="olympiad-exam-sidebar" style={styles.examSidebar}>
               {/* Proctor Video Feeds */}
               <div style={styles.proctorVideosContainer}>
                 <div style={styles.proctorStreamCard}>
@@ -2146,7 +2151,7 @@ const styles = {
   },
   preflightGrid: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(460px, 1fr))',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
     gap: '24px'
   },
   preflightCard: {
@@ -2725,3 +2730,51 @@ const styles = {
     color: '#64748b'
   }
 };
+
+if (typeof document !== 'undefined') {
+  let styleSheet = document.getElementById('olympiad-exam-responsive-styles');
+  if (!styleSheet) {
+    styleSheet = document.createElement('style');
+    styleSheet.id = 'olympiad-exam-responsive-styles';
+    document.head.appendChild(styleSheet);
+  }
+  styleSheet.innerText = `
+    @media (max-width: 960px) {
+      .olympiad-exam-container {
+        height: auto !important;
+        min-height: 100vh !important;
+        overflow-y: auto !important;
+      }
+      .olympiad-exam-header {
+        height: auto !important;
+        padding: 10px 14px !important;
+        flex-wrap: wrap !important;
+        gap: 10px !important;
+      }
+      .olympiad-exam-body {
+        flex-direction: column !important;
+        overflow: visible !important;
+      }
+      .olympiad-exam-workspace {
+        padding: 16px 14px !important;
+        overflow-y: visible !important;
+      }
+      .olympiad-exam-sidebar {
+        width: 100% !important;
+        border-left: none !important;
+        border-top: 1px solid #1e293b !important;
+        overflow-y: visible !important;
+      }
+    }
+    @media (max-width: 600px) {
+      .olympiad-exam-footer {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 10px !important;
+      }
+      .olympiad-exam-footer > div {
+        justify-content: space-between !important;
+      }
+    }
+  `;
+}

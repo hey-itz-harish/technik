@@ -844,7 +844,7 @@ const styles = {
   },
   levelGrid: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(10, 1fr)',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(38px, 1fr))',
     gap: '0.35rem',
     maxHeight: '130px',
     overflowY: 'auto',

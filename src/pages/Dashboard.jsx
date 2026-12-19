@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Award, Calendar, FileDown, Lock, ShieldCheck, Sparkles, BookOpen, Compass, Plus, Zap } from 'lucide-react';
 import { getStudentAcademicReportsApi } from '../services/api';
 
-export default function Dashboard({ registrations, onUpdateStage }) {
+export default function Dashboard({ registrations = [] }) {
   const [activeRegId, setActiveRegId] = useState(registrations.length > 0 ? registrations[0].id : null);
   const [academicReports, setAcademicReports] = useState([]);
   const [academicPerformance, setAcademicPerformance] = useState([]);
@@ -35,35 +35,16 @@ export default function Dashboard({ registrations, onUpdateStage }) {
     { num: 4, label: "National Champion", reward: "₹50,000 Grand Prize & Champion Trophy" }
   ];
 
-  const handleStageClick = (regId, stageNum) => {
-    onUpdateStage(regId, stageNum);
-  };
-
-  const [downloadingCert, setDownloadingCert] = useState(null);
-
-  const simulateDownload = (certName) => {
-    setDownloadingCert(certName);
-    setTimeout(() => {
-      setDownloadingCert(null);
-      alert(`Successfully downloaded mock PDF: ${certName.replace(/\s+/g, '_')}_Certificate.pdf`);
-    }, 1500);
-  };
-
-  // Skill analytics mock metrics
-  const skillMetrics = [
-    { skill: "Logic & Structure", score: 88, color: "var(--accent)" },
-    { skill: "Computational Speed", score: 82, color: "var(--secondary)" },
-    { skill: "Accuracy Rate", score: 94, color: "var(--success)" },
-    { skill: "Problem Solving", score: 90, color: "var(--gold)" }
-  ];
-
-  // Exam schedule events
-  const scheduleEvents = [
-    { title: "Skill Compass Diagnostic", date: "Completed", status: "Done", badge: "badge-indigo" },
-    { title: "Mock Exam 1 (Diagnostic)", date: "Sep 12, 2026", status: "Passed (86%)", badge: "badge-cyan" },
-    { title: "Mock Exam 2 (Proctored)", date: "Sep 28, 2026", status: "Upcoming", badge: "badge-purple" },
-    { title: "National Qualifier Exam", date: "Oct 18, 2026", status: "Scheduled", badge: "badge-gold" }
-  ];
+  // Derived real metrics from published academic reports (no hardcoded mock metrics)
+  const latestReport = academicReports[selectedReportIdx] || academicReports[0] || null;
+  const averagePct = academicReports.length > 0
+    ? Math.round(academicReports.reduce((acc, r) => acc + (Number(r.percentage) || 0), 0) / academicReports.length)
+    : null;
+  const topicMetrics = (latestReport?.report?.layer4_topic_understanding || []).slice(0, 4).map((t) => ({
+    skill: t.topic || 'Topic',
+    score: t.allocated_marks > 0 ? Math.round((t.awarded_marks / t.allocated_marks) * 100) : 0,
+    color: t.understanding_level === 'STRONG' ? 'var(--success)' : t.understanding_level === 'DEVELOPING' ? 'var(--accent)' : 'var(--gold)'
+  }));
 
   return (
     <div style={styles.page}>
@@ -135,25 +116,23 @@ export default function Dashboard({ registrations, onUpdateStage }) {
 
                 <div style={styles.stagesInstruction}>
                   <Sparkles size={14} color="var(--accent)" />
-                  <span>Interactive Stage Flow: Click on nodes to simulate advancing and unlocking certificates.</span>
+                  <span>Qualification progression updates as official evaluation results are published.</span>
                 </div>
 
                 {/* Horizontal Progress Node Bar */}
                 <div className="stage-tracker" style={{ margin: '3rem 0' }}>
                   <div 
                     className="stage-tracker-progress" 
-                    style={{ width: `${((activeReg.stage - 1) / (stages.length - 1)) * 100}%` }}
+                    style={{ width: `${((Math.max(activeReg.stage || 1, 1) - 1) / (stages.length - 1)) * 100}%` }}
                   />
                   {stages.map((stage) => {
-                    const isActive = activeReg.stage === stage.num;
-                    const isCompleted = activeReg.stage > stage.num;
+                    const isActive = (activeReg.stage || 1) === stage.num;
+                    const isCompleted = (activeReg.stage || 1) > stage.num;
                     
                     return (
                       <div 
                         key={stage.num}
                         className={`stage-node ${isActive ? 'active' : ''} ${isCompleted ? 'completed' : ''}`}
-                        onClick={() => handleStageClick(activeReg.id, stage.num)}
-                        style={{ cursor: 'pointer' }}
                       >
                         <div className="stage-dot">
                           {stage.num}
@@ -165,77 +144,40 @@ export default function Dashboard({ registrations, onUpdateStage }) {
                 </div>
               </div>
 
-              {/* NEW SECTION: SKILL COMPASS ANALYTICS & PREPARATION GROWTH */}
+              {/* REAL ACADEMIC ANALYTICS FROM PUBLISHED REPORTS */}
               <div className="glass-card" style={styles.analyticsCard}>
                 <div style={styles.analyticsHeader}>
                   <div>
-                    <span className="badge badge-indigo" style={{ marginBottom: '0.35rem' }}>SKILL COMPASS ANALYTICS</span>
-                    <h3 style={styles.analyticsTitle}>Preparation Growth & Skill Metrics</h3>
+                    <span className="badge badge-indigo" style={{ marginBottom: '0.35rem' }}>ACADEMIC PERFORMANCE</span>
+                    <h3 style={styles.analyticsTitle}>Topic Mastery &amp; Evaluation Metrics</h3>
                   </div>
-                  <div style={styles.prepReadinessBadge}>
-                    <Zap size={16} color="var(--secondary)" />
-                    <span>78% Exam Ready</span>
-                  </div>
+                  {averagePct !== null && (
+                    <div style={styles.prepReadinessBadge}>
+                      <Zap size={16} color="var(--secondary)" />
+                      <span>{averagePct}% Average Score</span>
+                    </div>
+                  )}
                 </div>
 
-                <div style={styles.analyticsGrid} className="dashboard-analytics-grid">
-                  {/* Skill Breakdown Metrics */}
-                  <div style={styles.metricsBox}>
-                    <h4 style={styles.boxTitle}>Cognitive Skill Breakdown</h4>
-                    <div style={styles.skillsList}>
-                      {skillMetrics.map((m, idx) => (
-                        <div key={idx} style={styles.skillItem}>
-                          <div style={styles.skillRowHeader}>
-                            <span style={styles.skillName}>{m.skill}</span>
-                            <span style={{ ...styles.skillScore, color: m.color }}>{m.score}%</span>
-                          </div>
-                          <div style={styles.barBg}>
-                            <div style={{ ...styles.barFill, width: `${m.score}%`, background: m.color }} />
-                          </div>
+                {topicMetrics.length > 0 ? (
+                  <div style={styles.skillsList}>
+                    {topicMetrics.map((m, idx) => (
+                      <div key={idx} style={styles.skillItem}>
+                        <div style={styles.skillRowHeader}>
+                          <span style={styles.skillName}>{m.skill}</span>
+                          <span style={{ ...styles.skillScore, color: m.color }}>{m.score}%</span>
                         </div>
-                      ))}
-                    </div>
+                        <div style={styles.barBg}>
+                          <div style={{ ...styles.barFill, width: `${m.score}%`, background: m.color }} />
+                        </div>
+                      </div>
+                    ))}
                   </div>
-
-                  {/* Visual SVG Preparation Progress Graph */}
-                  <div style={styles.graphBox}>
-                    <h4 style={styles.boxTitle}>4-Week Preparation Score Curve</h4>
-                    <div style={styles.svgWrapper}>
-                      <svg viewBox="0 0 300 120" style={styles.svgChart}>
-                        {/* Grid lines */}
-                        <line x1="0" y1="30" x2="300" y2="30" stroke="#f1f5f9" strokeWidth="1" />
-                        <line x1="0" y1="60" x2="300" y2="60" stroke="#f1f5f9" strokeWidth="1" />
-                        <line x1="0" y1="90" x2="300" y2="90" stroke="#f1f5f9" strokeWidth="1" />
-
-                        {/* Curve fill area */}
-                        <polygon 
-                          points="20,95 90,75 170,50 250,20 250,110 20,110" 
-                          fill="rgba(37, 99, 235, 0.08)" 
-                        />
-                        
-                        {/* Score Line */}
-                        <polyline 
-                          fill="none" 
-                          stroke="var(--accent)" 
-                          strokeWidth="3" 
-                          points="20,95 90,75 170,50 250,20" 
-                        />
-
-                        {/* Points */}
-                        <circle cx="20" cy="95" r="4" fill="var(--accent)" />
-                        <circle cx="90" cy="75" r="4" fill="var(--accent)" />
-                        <circle cx="170" cy="50" r="4" fill="var(--accent)" />
-                        <circle cx="250" cy="20" r="5" fill="var(--secondary)" />
-
-                        {/* Labels */}
-                        <text x="15" y="115" fontSize="10" fill="#64748b">Wk 1 (55%)</text>
-                        <text x="85" y="115" fontSize="10" fill="#64748b">Wk 2 (68%)</text>
-                        <text x="165" y="115" fontSize="10" fill="#64748b">Wk 3 (79%)</text>
-                        <text x="240" y="115" fontSize="10" fill="var(--secondary)" fontWeight="bold">Wk 4 (88%)</text>
-                      </svg>
-                    </div>
-                  </div>
-                </div>
+                ) : (
+                  <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+                    No published Skill Compass or assessment topic metrics yet. Metrics populate automatically once your evaluations are published.
+                  </p>
+                )}
               </div>
 
               {/* Awards and Certificates Grid */}
@@ -244,7 +186,7 @@ export default function Dashboard({ registrations, onUpdateStage }) {
                 
                 <div style={styles.awardsGrid} className="dashboard-awards-grid">
                   {stages.map((stage) => {
-                    const isUnlocked = activeReg.stage >= stage.num;
+                    const isUnlocked = (activeReg.stage || 1) >= stage.num && activeReg.certificateUrl;
                     
                     return (
                       <div 
@@ -267,35 +209,30 @@ export default function Dashboard({ registrations, onUpdateStage }) {
                           </div>
                           
                           {isUnlocked ? (
-                            <span className="badge badge-indigo">Unlocked</span>
+                            <span className="badge badge-indigo">Issued</span>
                           ) : (
-                            <span className="badge" style={{ background: '#f1f5f9', color: 'var(--text-muted)' }}>Locked</span>
+                            <span className="badge" style={{ background: '#f1f5f9', color: 'var(--text-muted)' }}>Pending</span>
                           )}
                         </div>
 
                         <h4 style={styles.awardCardTitle}>{stage.reward}</h4>
-                        <p style={styles.awardCardDesc}>Awarded to students passing the {stage.label} level.</p>
+                        <p style={styles.awardCardDesc}>Awarded once verified at the {stage.label} level.</p>
                         
                         {isUnlocked ? (
-                          <button 
-                            onClick={() => simulateDownload(stage.reward)} 
-                            className="btn btn-ghost btn-mini" 
-                            style={styles.downloadBtn}
-                            disabled={downloadingCert !== null}
+                          <a
+                            href={activeReg.certificateUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn btn-ghost btn-mini"
+                            style={{ ...styles.downloadBtn, textDecoration: 'none' }}
                           >
-                            {downloadingCert === stage.reward ? (
-                              <>Simulating Download...</>
-                            ) : (
-                              <>
-                                <FileDown size={14} />
-                                Download PDF
-                              </>
-                            )}
-                          </button>
+                            <FileDown size={14} />
+                            Download Certificate
+                          </a>
                         ) : (
                           <button className="btn btn-disabled btn-mini" style={styles.downloadBtn} disabled>
                             <Lock size={12} />
-                            Locked
+                            Not Yet Issued
                           </button>
                         )}
                       </div>
@@ -307,24 +244,33 @@ export default function Dashboard({ registrations, onUpdateStage }) {
 
             {/* Right Column */}
             <div style={styles.sideCol}>
-              {/* Exam & Mock Schedule Card */}
+              {/* Real Academic & Exam Updates Card */}
               <div className="glass-card" style={styles.statsCard}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1.25rem' }}>
                   <Calendar size={18} color="var(--accent)" />
-                  <h3 style={styles.sideCardHeader}>Exam & Mock Schedule</h3>
+                  <h3 style={styles.sideCardHeader}>Examination Records</h3>
                 </div>
 
-                <div style={styles.scheduleList}>
-                  {scheduleEvents.map((evt, idx) => (
-                    <div key={idx} style={styles.scheduleItem}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span style={styles.scheduleTitle}>{evt.title}</span>
-                        <span className={`badge ${evt.badge}`} style={{ fontSize: '0.65rem' }}>{evt.status}</span>
+                {academicPerformance.length > 0 ? (
+                  <div style={styles.scheduleList}>
+                    {academicPerformance.map((item, idx) => (
+                      <div key={idx} style={styles.scheduleItem}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={styles.scheduleTitle}>{item.exam_name}</span>
+                          <span className="badge badge-indigo" style={{ fontSize: '0.65rem' }}>Evaluated</span>
+                        </div>
+                        <span style={styles.scheduleDate}>Grid ID: {item.grid_id}</span>
                       </div>
-                      <span style={styles.scheduleDate}>{evt.date}</span>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                    <p style={{ margin: '0 0 0.75rem 0' }}>No examination schedules or evaluation records published yet.</p>
+                    <Link to="/olympiad-exam" className="btn btn-ghost btn-mini" style={{ textDecoration: 'none' }}>
+                      Go to Proctored Exam Portal
+                    </Link>
+                  </div>
+                )}
               </div>
 
               {/* Status Details Card */}
@@ -333,28 +279,11 @@ export default function Dashboard({ registrations, onUpdateStage }) {
 
                 <div style={styles.statBox}>
                   <div style={styles.statHeader}>
-                    <Calendar size={16} color="var(--accent)" />
-                    <span style={styles.statTitle}>Qualifier Exam Date</span>
-                  </div>
-                  <span style={styles.statVal}>October 18, 2026</span>
-                  <span style={styles.statSub}>Online proctored | 2 Hours</span>
-                </div>
-
-                <div style={styles.statDivider} />
-
-                <div style={styles.statBox}>
-                  <div style={styles.statHeader}>
                     <BookOpen size={16} color="var(--primary)" />
-                    <span style={styles.statTitle}>Syllabus Progress</span>
+                    <span style={styles.statTitle}>Published Assessment Reports</span>
                   </div>
-                  
-                  <div style={styles.progressTrackerWrapper}>
-                    <div style={styles.progressBarBg}>
-                      <div style={{ ...styles.progressBarFill, width: '42%' }} />
-                    </div>
-                    <span style={styles.progressPercent}>42% Complete</span>
-                  </div>
-                  <span style={styles.statSub}>12 of 28 study modules finished</span>
+                  <span style={styles.statVal}>{academicReports.length}</span>
+                  <span style={styles.statSub}>Verified school evaluation reports</span>
                 </div>
 
                 <div style={styles.statDivider} />
@@ -368,15 +297,17 @@ export default function Dashboard({ registrations, onUpdateStage }) {
                   <div style={styles.regDetailsList}>
                     <div style={styles.detailRow}>
                       <span style={styles.detailLabel}>Format</span>
-                      <span style={styles.detailValText}>{activeReg.regType}</span>
+                      <span style={styles.detailValText}>{activeReg.regType || 'Standard'}</span>
                     </div>
                     <div style={styles.detailRow}>
                       <span style={styles.detailLabel}>School</span>
-                      <span style={styles.detailValText} title={activeReg.school}>{activeReg.school.substring(0, 16)}...</span>
+                      <span style={styles.detailValText} title={activeReg.school || ''}>
+                        {activeReg.school ? (activeReg.school.length > 20 ? `${activeReg.school.substring(0, 20)}...` : activeReg.school) : '—'}
+                      </span>
                     </div>
                     <div style={styles.detailRow}>
                       <span style={styles.detailLabel}>Registered on</span>
-                      <span style={styles.detailValText}>{activeReg.date}</span>
+                      <span style={styles.detailValText}>{activeReg.date || '—'}</span>
                     </div>
                   </div>
                 </div>

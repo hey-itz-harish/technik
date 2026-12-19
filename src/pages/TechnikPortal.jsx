@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import logoImg from '../assets/logo.png';
 import {
   ShieldCheck,
   Trophy,
@@ -39,11 +40,14 @@ import {
   Monitor,
   RotateCcw,
   Shield,
-  ShieldAlert
+  ShieldAlert,
+  BookOpen
 } from 'lucide-react';
 import OlympiadTestManager from '../components/OlympiadTestManager';
+import AdminStudyMaterialsManager from '../components/AdminStudyMaterialsManager';
 import {
   API_BASE_URL,
+  PRIDE_AWARD_API_URL,
   loginAdminApi,
   verifyAdminOtpApi,
   getAdminPrideNominationsApi,
@@ -79,8 +83,42 @@ export default function TechnikPortal() {
   const [authError, setAuthError] = useState('');
   const [isSendingOtp, setIsSendingOtp] = useState(false);
 
-  // Active Main Tab: 'pride-nominations' | 'olympiad-registrations' | 'admin-users'
-  const [activeTab, setActiveTab] = useState('pride-nominations');
+  // Active Main Tab synced with HashRouter URL hash query (?section=...)
+  const validPortalTabs = ['pride-nominations', 'olympiad-registrations', 'olympiad-test', 'news-events', 'admin-users', 'study-materials'];
+  const getTabFromHash = () => {
+    try {
+      const hash = window.location.hash || '';
+      const qIdx = hash.indexOf('?');
+      if (qIdx !== -1) {
+        const params = new URLSearchParams(hash.slice(qIdx + 1));
+        const sec = params.get('section');
+        if (sec && validPortalTabs.includes(sec)) return sec;
+      }
+    } catch (_) {}
+    return 'pride-nominations';
+  };
+  const [activeTab, setActiveTab] = useState(getTabFromHash);
+
+  const handleSwitchTab = (tabKey) => {
+    setActiveTab(tabKey);
+    try {
+      const hash = window.location.hash || '#/portal';
+      const basePath = hash.split('?')[0] || '#/portal';
+      const qIdx = hash.indexOf('?');
+      const params = new URLSearchParams(qIdx !== -1 ? hash.slice(qIdx + 1) : '');
+      params.set('section', tabKey);
+      const nextHash = `${basePath}?${params.toString()}`;
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      }
+    } catch (_) {}
+  };
+
+  useEffect(() => {
+    const syncFromHash = () => setActiveTab(getTabFromHash());
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, []);
 
   // Filter & Search State
   const [searchTerm, setSearchTerm] = useState('');
@@ -150,14 +188,14 @@ export default function TechnikPortal() {
           id: u.id,
           name: u.name,
           email: u.email,
-          mobile: u.mobile || '+91 98000 12345',
+          mobile: u.mobile || '',
           role: u.role || 'Super Admin',
           roleId: u.roleId || '',
-          zone: u.zone || 'Central Headquarters',
+          zone: u.zone || '',
           status: u.deleted ? 'Deactivated (Deleted)' : (u.status || 'Active & Verified'),
           deleted: !!u.deleted,
           deletedAt: u.deletedAt,
-          addedDate: u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '01 Aug 2026'
+          addedDate: u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
         }));
         setAdminUsersList(mappedUsers);
       }
@@ -231,14 +269,14 @@ export default function TechnikPortal() {
               id: u.id,
               name: u.name,
               email: u.email,
-              mobile: u.mobile || '+91 98000 12345',
+              mobile: u.mobile || '',
               role: u.role || 'Super Admin',
               roleId: u.roleId || '',
-              zone: u.zone || 'Central Headquarters',
+              zone: u.zone || '',
               status: u.deleted ? 'Deactivated (Deleted)' : (u.status || 'Active & Verified'),
               deleted: !!u.deleted,
               deletedAt: u.deletedAt,
-              addedDate: u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '01 Aug 2026'
+              addedDate: u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
             }));
             setAdminUsersList(mappedUsers);
           }
@@ -353,7 +391,7 @@ export default function TechnikPortal() {
         id: newUserObj.id || `ADM-${Math.floor(100 + Math.random() * 900)}`,
         name: newUserObj.name || newAdminUser.name,
         email: newUserObj.email || newAdminUser.email,
-        mobile: newAdminUser.mobile || '+91 98000 12345',
+        mobile: newAdminUser.mobile || '',
         role: newUserObj.role || newAdminUser.role,
         roleId: newUserObj.roleId || newAdminUser.roleId || '',
         zone: newAdminUser.zone,
@@ -459,10 +497,7 @@ export default function TechnikPortal() {
       );
       showToast('success', 'Nomination Approved', `Nomination ${id} approved successfully!`);
     } catch (err) {
-      setPrideNominations(prev =>
-        prev.map(item => item.id === id ? { ...item, status: 'Approved' } : item)
-      );
-      showToast('success', 'Nomination Approved', `Nomination ${id} approved successfully!`);
+      showToast('error', 'Action Failed', err.message || `Could not approve nomination ${id}.`);
     } finally {
       setActionLoadingId(null);
     }
@@ -477,10 +512,7 @@ export default function TechnikPortal() {
       );
       showToast('success', 'Pride Award Issued', `Technik Pride Award & Certificate issued for ${id}!`);
     } catch (err) {
-      setPrideNominations(prev =>
-        prev.map(item => item.id === id ? { ...item, status: 'Award Issued' } : item)
-      );
-      showToast('success', 'Pride Award Issued', `Technik Pride Award & Certificate issued for ${id}!`);
+      showToast('error', 'Action Failed', err.message || `Could not issue award for ${id}.`);
     } finally {
       setActionLoadingId(null);
     }
@@ -498,10 +530,7 @@ export default function TechnikPortal() {
       );
       showToast('success', 'Shortlisted for Pride Award', `Student status updated to "Selected for Pride Award" for ${id}!`);
     } catch (err) {
-      setPrideNominations(prev =>
-        prev.map(item => item.id === id ? { ...item, status: 'Selected for Pride Award' } : item)
-      );
-      showToast('success', 'Shortlisted for Pride Award', `Student status updated to "Selected for Pride Award" for ${id}!`);
+      showToast('error', 'Action Failed', err.message || `Could not shortlist nomination ${id}.`);
     } finally {
       setActionLoadingId(null);
     }
@@ -519,10 +548,7 @@ export default function TechnikPortal() {
       );
       showToast('info', 'Status Set to Participant', `Student marked as "Participant" for ${id}.`);
     } catch (err) {
-      setPrideNominations(prev =>
-        prev.map(item => item.id === id ? { ...item, status: 'Participant' } : item)
-      );
-      showToast('info', 'Status Set to Participant', `Student marked as "Participant" for ${id}.`);
+      showToast('error', 'Action Failed', err.message || `Could not update status for ${id}.`);
     } finally {
       setActionLoadingId(null);
     }
@@ -609,9 +635,7 @@ export default function TechnikPortal() {
       setNewsEventsList(prev => prev.filter(item => item.id !== id));
       showToast('info', 'Deleted', `"${title}" has been removed.`);
     } catch (err) {
-      // Fallback local remove
-      setNewsEventsList(prev => prev.filter(item => item.id !== id));
-      showToast('info', 'Deleted', `"${title}" removed.`);
+      showToast('error', 'Deletion Failed', err.message || `Could not remove "${title}".`);
     } finally {
       setActionLoadingId(null);
     }
@@ -627,10 +651,7 @@ export default function TechnikPortal() {
       );
       showToast('success', updatedStatus ? 'Published Live' : 'Moved to Draft', `"${item.title}" is now ${updatedStatus ? 'visible live on homepage' : 'hidden (draft)'}.`);
     } catch (err) {
-      setNewsEventsList(prev =>
-        prev.map(i => i.id === item.id ? { ...i, isPublished: updatedStatus } : i)
-      );
-      showToast('success', updatedStatus ? 'Published Live' : 'Moved to Draft', `"${item.title}" is now ${updatedStatus ? 'visible live on homepage' : 'hidden (draft)'}.`);
+      showToast('error', 'Update Failed', err.message || `Could not update visibility for "${item.title}".`);
     } finally {
       setActionLoadingId(null);
     }
@@ -687,8 +708,17 @@ export default function TechnikPortal() {
   // =========================================================================
   if (!isAuthenticated) {
     return (
-      <div style={styles.loginPageOverlay}>
+      <div className="technik-portal-login-gate" style={styles.loginPageOverlay}>
         <style>{`
+          @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+          .technik-portal-login-gate,
+          .technik-portal-login-gate * {
+            font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+          }
+          .technik-portal-login-gate input::-ms-reveal,
+          .technik-portal-login-gate input::-ms-clear {
+            display: none;
+          }
           @keyframes spinSlow {
             from { transform: rotate(0deg); }
             to { transform: rotate(360deg); }
@@ -697,29 +727,146 @@ export default function TechnikPortal() {
             animation: spinSlow 0.8s linear infinite;
           }
           @keyframes slideInToast {
-            from { opacity: 0; transform: translateY(-20px) scale(0.95); }
+            from { opacity: 0; transform: translateY(16px) scale(0.96); }
             to { opacity: 1; transform: translateY(0) scale(1); }
+          }
+          @keyframes portalGridDrift {
+            0% { background-position: 0 0; }
+            100% { background-position: 36px 36px; }
+          }
+          @keyframes portalAuroraBreathe {
+            0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.78; }
+            50% { transform: translate3d(24px, 18px, 0) scale(1.08); opacity: 1; }
+          }
+          @keyframes portalAuroraCounter {
+            0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.72; }
+            50% { transform: translate3d(-22px, -16px, 0) scale(1.07); opacity: 0.96; }
+          }
+          @keyframes portalBeamSweepX {
+            0% { transform: translateX(-25%); opacity: 0; }
+            15% { opacity: 0.65; }
+            85% { opacity: 0.65; }
+            100% { transform: translateX(125%); opacity: 0; }
+          }
+          @keyframes portalBeamSweepY {
+            0% { transform: translateY(-25%); opacity: 0; }
+            15% { opacity: 0.5; }
+            85% { opacity: 0.5; }
+            100% { transform: translateY(125%); opacity: 0; }
+          }
+          .portal-pro-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            overflow: hidden;
+          }
+          .portal-pro-grid {
+            position: absolute;
+            inset: -36px;
+            background-image:
+              linear-gradient(to right, rgba(99, 102, 241, 0.055) 1px, transparent 1px),
+              linear-gradient(to bottom, rgba(99, 102, 241, 0.055) 1px, transparent 1px);
+            background-size: 36px 36px;
+            animation: portalGridDrift 22s linear infinite;
+            -webkit-mask-image: radial-gradient(ellipse 85% 80% at 50% 45%, #000 35%, transparent 100%);
+            mask-image: radial-gradient(ellipse 85% 80% at 50% 45%, #000 35%, transparent 100%);
+          }
+          .portal-pro-aurora-indigo {
+            position: absolute;
+            top: -14%;
+            left: 8%;
+            width: 560px;
+            height: 560px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(99, 102, 241, 0.16) 0%, rgba(99, 102, 241, 0.04) 45%, transparent 72%);
+            animation: portalAuroraBreathe 16s ease-in-out infinite;
+          }
+          .portal-pro-aurora-violet {
+            position: absolute;
+            bottom: -16%;
+            right: -6%;
+            width: 620px;
+            height: 620px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(168, 85, 247, 0.14) 0%, rgba(217, 70, 239, 0.05) 45%, transparent 72%);
+            animation: portalAuroraCounter 20s ease-in-out infinite;
+          }
+          .portal-pro-aurora-sky {
+            position: absolute;
+            top: 28%;
+            right: 14%;
+            width: 380px;
+            height: 380px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(56, 189, 248, 0.09) 0%, transparent 70%);
+            animation: portalAuroraBreathe 24s ease-in-out 3s infinite;
+          }
+          .portal-pro-beam-h1 {
+            position: absolute;
+            top: 22%;
+            left: 0;
+            width: 32%;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(99, 102, 241, 0.45), rgba(139, 92, 246, 0.2), transparent);
+            animation: portalBeamSweepX 12s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+          }
+          .portal-pro-beam-h2 {
+            position: absolute;
+            top: 72%;
+            left: 0;
+            width: 28%;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(139, 92, 246, 0.35), rgba(56, 189, 248, 0.25), transparent);
+            animation: portalBeamSweepX 15s cubic-bezier(0.4, 0, 0.2, 1) 5s infinite;
+          }
+          .portal-pro-beam-v1 {
+            position: absolute;
+            left: 62%;
+            top: 0;
+            width: 1px;
+            height: 30%;
+            background: linear-gradient(180deg, transparent, rgba(99, 102, 241, 0.35), transparent);
+            animation: portalBeamSweepY 14s cubic-bezier(0.4, 0, 0.2, 1) 2.5s infinite;
+          }
+          @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+              animation: none !important;
+              transition: none !important;
+            }
           }
         `}</style>
 
-        {/* Toast Notification Banner */}
+        {/* Executive Ambient Background Layer (Precision Grid, Soft Auroras & Subtle Light Beams) */}
+      <div className="portal-pro-backdrop" aria-hidden="true">
+        <div className="portal-pro-grid" />
+        <div className="portal-pro-aurora-indigo" />
+        <div className="portal-pro-aurora-violet" />
+        <div className="portal-pro-aurora-sky" />
+        <div className="portal-pro-beam-h1" />
+        <div className="portal-pro-beam-h2" />
+        <div className="portal-pro-beam-v1" />
+      </div>
+
+      {/* Dark Toast Notification Banner (Bottom-Right) */}
         {toast && (
           <div style={{
             position: 'fixed',
-            top: '24px',
+            bottom: '24px',
             right: '24px',
             zIndex: 99999,
-            minWidth: '340px',
-            maxWidth: '480px',
-            background: toast.type === 'success' ? '#064e3b' : toast.type === 'error' ? '#7f1d1d' : '#0f172a',
+            minWidth: '300px',
+            maxWidth: '420px',
+            background: '#0f172a',
             color: '#ffffff',
-            borderLeft: `5px solid ${toast.type === 'success' ? '#10b981' : toast.type === 'error' ? '#ef4444' : '#38bdf8'}`,
-            borderRadius: '12px',
-            padding: '1rem 1.25rem',
-            boxShadow: '0 12px 35px rgba(0,0,0,0.35)',
+            border: '1px solid rgba(255,255,255,0.08)',
+            borderLeft: `4px solid ${toast.type === 'success' ? '#10b981' : toast.type === 'error' ? '#f43f5e' : '#6366f1'}`,
+            borderRadius: '14px',
+            padding: '0.85rem 1.1rem',
+            boxShadow: '0 18px 40px -8px rgba(15, 23, 42, 0.45)',
             display: 'flex',
             alignItems: 'flex-start',
-            gap: '0.85rem',
+            gap: '0.75rem',
             animation: 'slideInToast 0.3s cubic-bezier(0.16, 1, 0.3, 1)'
           }}>
             <div style={{ marginTop: '2px', flexShrink: 0 }}>
@@ -758,9 +905,13 @@ export default function TechnikPortal() {
           {/* Header */}
           <div style={styles.loginHeader}>
             <div style={styles.loginLogoBox}>
-              <ShieldCheck size={32} color="#2563eb" />
+              <img
+                src={logoImg}
+                alt="Technik Olympiad Crest"
+                style={{ width: '40px', height: '40px', objectFit: 'contain' }}
+              />
             </div>
-            <h2 style={styles.loginTitle}>Technik Olympiad Conducting Professionals</h2>
+            <h2 style={styles.loginTitle}>Technik Olympiad Administration Portal</h2>
             <p style={styles.loginSub}>
               Authorized Access for Official Olympiad Conductors, Regional Coordinators &amp; Super Admins
             </p>
@@ -931,16 +1082,57 @@ export default function TechnikPortal() {
           animation: spinSlow 0.8s linear infinite;
         }
         @keyframes slideInToast {
-          from { opacity: 0; transform: translateY(-20px) scale(0.95); }
+          from { opacity: 0; transform: translateY(16px) scale(0.96); }
           to { opacity: 1; transform: translateY(0) scale(1); }
         }
+        @keyframes portalFadeUp {
+          from { opacity: 0; transform: translateY(14px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes pulseDot {
+          0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
+          70% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+          100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+        @keyframes pulseIndigo {
+          0% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.5); }
+          70% { box-shadow: 0 0 0 6px rgba(99, 102, 241, 0); }
+          100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0); }
+        }
+        @keyframes growBar {
+          from { width: 0%; }
+        }
+        @keyframes portalGridDrift {
+          0% { background-position: 0 0; }
+          100% { background-position: 36px 36px; }
+        }
+        @keyframes portalAuroraBreathe {
+          0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.78; }
+          50% { transform: translate3d(24px, 18px, 0) scale(1.08); opacity: 1; }
+        }
+        @keyframes portalAuroraCounter {
+          0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.72; }
+          50% { transform: translate3d(-22px, -16px, 0) scale(1.07); opacity: 0.96; }
+        }
+        @keyframes portalBeamSweepX {
+          0% { transform: translateX(-25%); opacity: 0; }
+          15% { opacity: 0.65; }
+          85% { opacity: 0.65; }
+          100% { transform: translateX(125%); opacity: 0; }
+        }
+        @keyframes portalBeamSweepY {
+          0% { transform: translateY(-25%); opacity: 0; }
+          15% { opacity: 0.5; }
+          85% { opacity: 0.5; }
+          100% { transform: translateY(125%); opacity: 0; }
+        }
 
-        @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap');
 
-        /* Force Modern Sans Typography Across the Portal (No Serif Leakage) */
+        /* Force Plus Jakarta Sans Typography Across the Portal */
         .technik-portal-bg,
         .technik-portal-bg * {
-          font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+          font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
         }
 
         .technik-portal-bg h1,
@@ -950,143 +1142,227 @@ export default function TechnikPortal() {
         .portal-brand-title,
         .portal-kpi-num,
         .header-title-modern {
-          font-family: 'Outfit', 'Plus Jakarta Sans', -apple-system, sans-serif !important;
+          font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif !important;
           letter-spacing: -0.025em !important;
         }
 
-        /* Clean High-Tech Ambient Canvas with Elegant Maroon Grid Lines */
+        /* Full-Page Light Airy Canvas with Subtle Professional Animated Layer */
         .technik-portal-bg {
           min-height: 100vh;
-          background-color: #FAF5F5 !important;
-          background-image: 
-            linear-gradient(to right, rgba(159, 18, 57, 0.35) 1.25px, transparent 1.25px),
-            linear-gradient(to bottom, rgba(159, 18, 57, 0.35) 1.25px, transparent 1.25px) !important;
-          background-size: 38px 38px !important;
-          background-attachment: fixed !important;
-          padding: 2.25rem 1.5rem;
+          width: 100%;
+          background-color: #f5f7fb !important;
+          padding: 0 !important;
+          margin: 0;
           position: relative;
-          overflow-x: hidden;
+          overflow-x: clip;
+          isolation: isolate;
         }
 
-        /* Floating Modern Glass Sheet */
+        /* Fixed Precision Ambient Backdrop Layer */
+        .portal-pro-backdrop {
+          position: fixed;
+          inset: 0;
+          z-index: 0;
+          pointer-events: none;
+          overflow: hidden;
+        }
+
+        .portal-pro-grid {
+          position: absolute;
+          inset: -36px;
+          background-image:
+            linear-gradient(to right, rgba(99, 102, 241, 0.055) 1px, transparent 1px),
+            linear-gradient(to bottom, rgba(99, 102, 241, 0.055) 1px, transparent 1px);
+          background-size: 36px 36px;
+          animation: portalGridDrift 22s linear infinite;
+          -webkit-mask-image: radial-gradient(ellipse 85% 80% at 60% 45%, #000 35%, transparent 100%);
+          mask-image: radial-gradient(ellipse 85% 80% at 60% 45%, #000 35%, transparent 100%);
+        }
+
+        .portal-pro-aurora-indigo {
+          position: absolute;
+          top: -14%;
+          left: 8%;
+          width: 560px;
+          height: 560px;
+          border-radius: 50%;
+          background: radial-gradient(circle, rgba(99, 102, 241, 0.16) 0%, rgba(99, 102, 241, 0.04) 45%, transparent 72%);
+          animation: portalAuroraBreathe 16s ease-in-out infinite;
+        }
+
+        .portal-pro-aurora-violet {
+          position: absolute;
+          bottom: -16%;
+          right: -6%;
+          width: 620px;
+          height: 620px;
+          border-radius: 50%;
+          background: radial-gradient(circle, rgba(168, 85, 247, 0.14) 0%, rgba(217, 70, 239, 0.05) 45%, transparent 72%);
+          animation: portalAuroraCounter 20s ease-in-out infinite;
+        }
+
+        .portal-pro-aurora-sky {
+          position: absolute;
+          top: 28%;
+          right: 14%;
+          width: 380px;
+          height: 380px;
+          border-radius: 50%;
+          background: radial-gradient(circle, rgba(56, 189, 248, 0.09) 0%, transparent 70%);
+          animation: portalAuroraBreathe 24s ease-in-out 3s infinite;
+        }
+
+        .portal-pro-beam-h1 {
+          position: absolute;
+          top: 22%;
+          left: 0;
+          width: 32%;
+          height: 1px;
+          background: linear-gradient(90deg, transparent, rgba(99, 102, 241, 0.45), rgba(139, 92, 246, 0.2), transparent);
+          animation: portalBeamSweepX 12s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        }
+
+        .portal-pro-beam-h2 {
+          position: absolute;
+          top: 68%;
+          left: 0;
+          width: 28%;
+          height: 1px;
+          background: linear-gradient(90deg, transparent, rgba(139, 92, 246, 0.35), rgba(56, 189, 248, 0.25), transparent);
+          animation: portalBeamSweepX 15s cubic-bezier(0.4, 0, 0.2, 1) 5s infinite;
+        }
+
+        .portal-pro-beam-v1 {
+          position: absolute;
+          left: 58%;
+          top: 0;
+          width: 1px;
+          height: 30%;
+          background: linear-gradient(180deg, transparent, rgba(99, 102, 241, 0.35), transparent);
+          animation: portalBeamSweepY 14s cubic-bezier(0.4, 0, 0.2, 1) 2.5s infinite;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .portal-pro-grid,
+          .portal-pro-aurora-indigo,
+          .portal-pro-aurora-violet,
+          .portal-pro-aurora-sky,
+          .portal-pro-beam-h1,
+          .portal-pro-beam-h2,
+          .portal-pro-beam-v1 {
+            animation: none !important;
+          }
+        }
+
+        /* Edge-to-Edge Full-Page App Shell */
         .portal-glass-sheet {
           position: relative;
           z-index: 1;
-          max-width: 1480px;
-          margin: 0 auto;
-          background: rgba(255, 255, 255, 0.90);
-          backdrop-filter: blur(32px) saturate(200%);
-          -webkit-backdrop-filter: blur(32px) saturate(200%);
-          border: 1px solid rgba(255, 255, 255, 0.95);
-          border-radius: 24px;
-          box-shadow: 
-            0 24px 60px -12px rgba(15, 23, 42, 0.08),
-            0 4px 16px -2px rgba(159, 18, 57, 0.03),
-            inset 0 1px 0 rgba(255, 255, 255, 1);
+          width: 100%;
+          max-width: none;
+          min-height: 100vh;
+          margin: 0;
+          background: transparent;
+          border: none;
+          border-radius: 0;
+          box-shadow: none;
           overflow: visible;
           display: flex;
           align-items: stretch;
         }
 
-        /* Left Sidebar Rail */
+        /* Left Dark Gradient Sidebar (270px, fixed full viewport height) */
         .portal-icon-rail {
-          width: 250px;
+          width: 270px;
+          box-sizing: border-box;
           flex-shrink: 0;
-          padding: 1.75rem 1.15rem 1.5rem 1.15rem;
-          border-right: 1px solid rgba(226, 232, 240, 0.85);
+          padding: 22px 16px 18px 16px;
+          border-right: 1px solid rgba(255, 255, 255, 0.08);
           display: flex;
           flex-direction: column;
           justify-content: space-between;
-          background: #FFFFFF;
-          border-top-left-radius: 24px;
-          border-bottom-left-radius: 24px;
-          position: sticky;
-          top: 1.5rem;
-          align-self: flex-start;
-          max-height: calc(100vh - 3rem);
+          background:
+            radial-gradient(circle at 20% 0%, rgba(99, 102, 241, 0.26) 0%, transparent 48%),
+            radial-gradient(circle at 90% 95%, rgba(139, 92, 246, 0.16) 0%, transparent 45%),
+            linear-gradient(178deg, #1b1746 0%, #10132e 52%, #080c1c 100%);
+          color: #f8fafc;
+          border-radius: 0;
+          position: fixed;
+          top: 0;
+          left: 0;
+          bottom: 0;
+          z-index: 40;
           overflow-y: auto;
+          box-shadow: 6px 0 32px -8px rgba(15, 23, 42, 0.35);
         }
 
         .portal-icon-rail::-webkit-scrollbar {
           width: 4px;
         }
         .portal-icon-rail::-webkit-scrollbar-thumb {
-          background: rgba(226, 232, 240, 0.8);
+          background: rgba(165, 180, 252, 0.25);
           border-radius: 4px;
         }
 
         .portal-rail-brand {
           display: flex;
           align-items: center;
-          gap: 0.75rem;
-          padding: 0.25rem 0.4rem 1.5rem 0.4rem;
-          border-bottom: 1px solid #F1F5F9;
-          margin-bottom: 1.25rem;
+          gap: 12px;
+          padding: 10px 12px;
+          background: linear-gradient(135deg, rgba(255, 255, 255, 0.07) 0%, rgba(99, 102, 241, 0.08) 100%);
+          border: 1px solid rgba(255, 255, 255, 0.11);
+          border-radius: 15px;
+          margin-bottom: 20px;
+          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 24px -10px rgba(0, 0, 0, 0.45);
         }
 
         .portal-brand-logo {
-          width: 38px;
-          height: 38px;
-          border-radius: 10px;
-          background: #FFF1F2;
-          border: 1px solid #FFE4E6;
+          width: 44px;
+          height: 44px;
+          border-radius: 12px;
+          background: #ffffff;
+          border: 2px solid rgba(251, 191, 36, 0.65);
           display: flex;
           align-items: center;
           justify-content: center;
-          color: #9F1239;
-          box-shadow: 0 2px 8px rgba(159, 18, 57, 0.12);
+          padding: 3px;
+          box-shadow: 0 6px 18px -4px rgba(251, 191, 36, 0.35), 0 4px 12px rgba(0, 0, 0, 0.25);
           flex-shrink: 0;
           position: relative;
           overflow: hidden;
         }
 
-        .portal-brand-logo::after {
-          content: '';
-          position: absolute;
-          top: -60%;
-          left: -60%;
-          width: 220%;
-          height: 220%;
-          background: linear-gradient(45deg, transparent 35%, rgba(255, 255, 255, 0.75) 50%, transparent 65%);
-          transform: rotate(25deg);
-          animation: liquidGleam 4.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-        }
-
-        @keyframes liquidGleam {
-          0% { transform: translateX(-120%) rotate(25deg); }
-          30%, 100% { transform: translateX(120%) rotate(25deg); }
-        }
-
         .portal-brand-text {
           display: flex;
           flex-direction: column;
+          min-width: 0;
         }
 
         .portal-brand-title {
-          font-family: 'Outfit', sans-serif !important;
-          font-size: 1.1rem;
+          font-size: 0.94rem;
           font-weight: 800;
-          letter-spacing: 0.06em !important;
-          color: #0F172A;
-          line-height: 1.1;
+          letter-spacing: 0.04em !important;
+          color: #ffffff;
+          line-height: 1.15;
+          white-space: nowrap;
         }
 
         .portal-brand-subtitle {
-          font-size: 0.68rem;
+          font-size: 0.63rem;
           font-weight: 700;
-          color: #9F1239;
+          color: #a5b4fc;
           text-transform: uppercase;
-          letter-spacing: 0.08em;
-          margin-top: 1px;
+          letter-spacing: 0.14em;
+          margin-top: 3px;
         }
 
         .portal-rail-section-title {
-          font-size: 0.68rem;
+          font-size: 10px;
           font-weight: 800;
-          color: #94A3B8;
+          color: #94a3b8;
           text-transform: uppercase;
-          letter-spacing: 0.09em;
-          padding: 0 0.5rem 0.6rem 0.5rem;
+          letter-spacing: 0.13em;
+          padding: 0 8px 10px 8px;
           display: flex;
           align-items: center;
           justify-content: space-between;
@@ -1095,71 +1371,76 @@ export default function TechnikPortal() {
         .portal-rail-btn {
           position: relative;
           width: 100%;
-          min-height: 46px;
-          border-radius: 12px;
+          min-height: 45px;
+          border-radius: 13px;
           display: flex;
           align-items: center;
-          gap: 0.85rem;
-          padding: 0.65rem 0.85rem;
+          gap: 11px;
+          padding: 8px 11px;
           cursor: pointer;
           border: 1px solid transparent;
           background: transparent;
-          color: #475569;
-          transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+          color: #cbd5e1;
+          transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
           text-align: left;
-          margin-bottom: 0.4rem;
+          margin-bottom: 6px;
         }
 
         .portal-rail-btn:hover {
-          background: #FFF1F2;
-          color: #9F1239;
-          border-color: #FFE4E6;
-          transform: translateX(3px);
+          background: rgba(255, 255, 255, 0.075);
+          color: #ffffff;
+          border-color: rgba(255, 255, 255, 0.09);
+          transform: translateX(4px);
         }
 
         .portal-rail-btn.active {
-          background: linear-gradient(135deg, #9F1239 0%, #881337 40%, #BE123C 70%, #9F1239 100%);
-          background-size: 260% 260%;
-          animation: liquidGradientFlow 6s ease infinite;
-          color: #FFFFFF;
-          border: 1px solid rgba(255, 255, 255, 0.35);
-          box-shadow: 0 6px 18px -2px rgba(159, 18, 57, 0.4), inset 0 1px 1px rgba(255, 255, 255, 0.3);
+          background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+          color: #ffffff;
+          border: 1px solid rgba(255, 255, 255, 0.26);
+          box-shadow: 0 12px 24px -8px rgba(99, 102, 241, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+          transform: translateX(0);
         }
 
-        @keyframes liquidGradientFlow {
-          0% { background-position: 0% 50%; }
-          50% { background-position: 100% 50%; }
-          100% { background-position: 0% 50%; }
+        .portal-rail-btn.active::before {
+          content: '';
+          position: absolute;
+          left: -16px;
+          top: 9px;
+          bottom: 9px;
+          width: 4px;
+          border-radius: 0 4px 4px 0;
+          background: linear-gradient(180deg, #fbbf24 0%, #f97316 100%);
+          box-shadow: 0 0 10px rgba(251, 191, 36, 0.7);
         }
 
         .portal-rail-icon-box {
           width: 32px;
           height: 32px;
-          border-radius: 8px;
-          background: #F8FAFC;
-          border: 1px solid #F1F5F9;
+          border-radius: 10px;
+          background: rgba(255, 255, 255, 0.07);
+          border: 1px solid rgba(255, 255, 255, 0.11);
           display: flex;
           align-items: center;
           justify-content: center;
-          color: #64748B;
+          font-size: 14px;
           flex-shrink: 0;
           transition: all 0.2s ease;
+          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
         }
 
         .portal-rail-btn:hover .portal-rail-icon-box {
-          background: #FFFFFF;
-          border-color: #FECACA;
-          color: #9F1239;
+          background: rgba(255, 255, 255, 0.14);
+          border-color: rgba(165, 180, 252, 0.35);
+          transform: scale(1.04);
         }
 
         .portal-rail-btn.active .portal-rail-icon-box {
-          background: rgba(255, 255, 255, 0.2);
-          border-color: rgba(255, 255, 255, 0.3);
-          color: #FFFFFF;
+          background: rgba(255, 255, 255, 0.22);
+          border-color: rgba(255, 255, 255, 0.35);
         }
 
         .portal-rail-label {
-          font-size: 0.84rem;
+          font-size: 0.83rem;
           font-weight: 600;
           color: inherit;
           white-space: nowrap;
@@ -1168,49 +1449,71 @@ export default function TechnikPortal() {
 
         .portal-rail-btn.active .portal-rail-label {
           font-weight: 700;
-          color: #FFFFFF;
+          color: #ffffff;
+        }
+
+        .portal-rail-count {
+          font-size: 0.68rem;
+          font-weight: 700;
+          padding: 2px 7px;
+          border-radius: 999px;
+          background: rgba(255, 255, 255, 0.09);
+          color: #cbd5e1;
+          border: 1px solid rgba(255, 255, 255, 0.08);
+          font-variant-numeric: tabular-nums;
+          flex-shrink: 0;
+        }
+
+        .portal-rail-btn.active .portal-rail-count {
+          background: rgba(255, 255, 255, 0.22);
+          color: #ffffff;
+          border-color: rgba(255, 255, 255, 0.25);
         }
 
         .portal-rail-dot {
           width: 7px;
           height: 7px;
           border-radius: 50%;
-          background: #f97316;
-          box-shadow: 0 0 0 2px #FFFFFF;
+          background: #fbbf24;
+          box-shadow: 0 0 0 2px rgba(30, 27, 75, 0.9);
           flex-shrink: 0;
         }
 
         .portal-rail-btn.active .portal-rail-dot {
-          background: #fde047;
-          box-shadow: 0 0 0 2px #9F1239;
+          background: #fef08a;
+          box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.9);
         }
 
         .portal-rail-footer {
           margin-top: auto;
-          padding-top: 1rem;
-          border-top: 1px solid #F1F5F9;
+          padding-top: 14px;
+          border-top: 1px solid rgba(255, 255, 255, 0.09);
         }
 
         .portal-user-badge {
           display: flex;
           align-items: center;
-          gap: 0.65rem;
-          padding: 0.65rem 0.75rem;
-          background: #F8FAFC;
-          border: 1px solid #E2E8F0;
-          border-radius: 12px;
+          justify-content: space-between;
+          gap: 10px;
+          padding: 11px 12px;
+          background: linear-gradient(135deg, rgba(255, 255, 255, 0.07) 0%, rgba(99, 102, 241, 0.08) 100%);
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          border-radius: 14px;
+          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
         }
 
         .portal-user-avatar {
-          width: 32px;
-          height: 32px;
-          border-radius: 8px;
-          background: #FFF1F2;
-          color: #9F1239;
+          width: 34px;
+          height: 34px;
+          border-radius: 10px;
+          background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+          border: 1px solid rgba(255, 255, 255, 0.25);
+          color: #ffffff;
           display: flex;
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
+          box-shadow: 0 4px 12px rgba(99, 102, 241, 0.45);
         }
 
         .portal-user-meta {
@@ -1220,175 +1523,307 @@ export default function TechnikPortal() {
         }
 
         .portal-user-title {
-          font-size: 0.78rem;
+          font-size: 0.8rem;
           font-weight: 700;
-          color: #0F172A;
+          color: #ffffff;
           line-height: 1.2;
         }
 
         .portal-user-status {
-          font-size: 0.68rem;
-          color: #059669;
+          font-size: 0.69rem;
+          color: #6ee7b7;
           display: flex;
           align-items: center;
-          gap: 5px;
+          gap: 6px;
           font-weight: 600;
           margin-top: 2px;
         }
 
         .portal-status-dot-green {
-          width: 6px;
-          height: 6px;
+          width: 7px;
+          height: 7px;
           border-radius: 50%;
-          background: #10B981;
-        }
-
-        /* Pulsing dot animation for header badge */
-        @keyframes pulseMaroon {
-          0% { box-shadow: 0 0 0 0 rgba(159, 18, 57, 0.45); }
-          70% { box-shadow: 0 0 0 6px rgba(159, 18, 57, 0); }
-          100% { box-shadow: 0 0 0 0 rgba(159, 18, 57, 0); }
+          background: #10b981;
+          animation: pulseDot 2s infinite;
+          flex-shrink: 0;
         }
 
         .portal-pulse-dot {
           width: 7px;
           height: 7px;
           border-radius: 50%;
-          background: #9F1239;
-          animation: pulseMaroon 2s infinite;
+          background: #6366f1;
+          animation: pulseIndigo 2s infinite;
           display: inline-block;
           flex-shrink: 0;
         }
 
-        /* Main Content Sheet Area */
+        /* Main Content Area (34px top/bottom, 40px sides, full height) */
         .portal-main-content {
           flex: 1;
           min-width: 0;
-          padding: 2.25rem 2.5rem;
+          margin-left: 270px;
+          min-height: 100vh;
+          padding: 34px 40px;
           display: flex;
           flex-direction: column;
-          background: #FAFAFC;
-          border-top-right-radius: 24px;
-          border-bottom-right-radius: 24px;
+          background: transparent;
+          border-radius: 0;
         }
 
-        /* 4-Card KPI Metric Grid */
+        .portal-header-row {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: 24px;
+          flex-wrap: nowrap;
+        }
+        .portal-header-title-group {
+          flex: 1 1 auto;
+          min-width: 0;
+          max-width: 580px;
+        }
+        .portal-header-actions {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          flex-shrink: 0;
+          flex-wrap: nowrap;
+        }
+        .portal-header-actions button {
+          white-space: nowrap;
+        }
+        @media (max-width: 980px) {
+          .portal-header-row {
+            flex-direction: column;
+            align-items: flex-start;
+          }
+          .portal-header-actions {
+            flex-wrap: wrap;
+          }
+        }
+
+        .portal-header-btn-outline:hover {
+          border-color: #c7d2fe !important;
+          color: #4338ca !important;
+          transform: translateY(-2px);
+          box-shadow: 0 6px 16px -4px rgba(99, 102, 241, 0.16) !important;
+        }
+        .portal-header-btn-primary:hover {
+          transform: translateY(-2px);
+          box-shadow: 0 12px 26px -4px rgba(99, 102, 241, 0.55) !important;
+        }
+        .portal-header-btn-ghost:hover {
+          background: #eef2ff !important;
+          color: #4338ca !important;
+        }
+
+        /* Compact 4-Card KPI Metric Grid (stays on one line on desktop) */
         .portal-kpi-grid {
           display: grid;
-          grid-template-columns: repeat(4, 1fr);
-          gap: 1.25rem;
-          margin: 1.5rem 0 2rem 0;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 10px;
+          margin: 18px 0 24px 0;
         }
 
         .portal-kpi-card {
-          background: #FFFFFF;
-          border: 1px solid #E2E8F0;
-          border-radius: 18px;
-          padding: 1.35rem 1.45rem;
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03), 0 4px 12px rgba(0, 0, 0, 0.02);
+          background: #ffffff;
+          border: 1px solid #e2e8f0;
+          border-radius: 14px;
+          padding: 10px 12px;
+          box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
           display: flex;
           flex-direction: column;
           justify-content: space-between;
-          transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+          transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease, border-color 0.25s ease;
           position: relative;
           overflow: hidden;
+          animation: portalFadeUp 0.5s ease both;
         }
 
+        .portal-kpi-card:nth-child(1) { animation-delay: 0.03s; }
+        .portal-kpi-card:nth-child(2) { animation-delay: 0.08s; }
+        .portal-kpi-card:nth-child(3) { animation-delay: 0.13s; }
+        .portal-kpi-card:nth-child(4) { animation-delay: 0.18s; }
+
         .portal-kpi-card:hover {
-          transform: translateY(-3px);
-          box-shadow: 0 12px 28px -6px rgba(159, 18, 57, 0.1);
-          border-color: #CBD5E1;
+          transform: translateY(-4px);
+          box-shadow: 0 12px 26px -8px rgba(99, 102, 241, 0.22);
+          border-color: #c7d2fe;
         }
 
         .portal-kpi-top {
           display: flex;
           justify-content: space-between;
           align-items: center;
-          margin-bottom: 0.75rem;
+          gap: 8px;
+          margin-bottom: 4px;
         }
 
         .portal-kpi-label {
-          font-size: 0.76rem;
+          font-size: 10px;
           font-weight: 700;
-          color: #64748B;
+          color: #64748b;
           text-transform: uppercase;
           letter-spacing: 0.05em;
+          line-height: 1.25;
         }
 
         .portal-kpi-icon {
-          width: 36px;
-          height: 36px;
-          border-radius: 10px;
+          width: 26px;
+          height: 26px;
+          border-radius: 8px;
           display: flex;
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
         }
 
-        .kpi-icon-rose { background: #FFF1F2; color: #9F1239; border: 1px solid #FFE4E6; }
-        .kpi-icon-emerald { background: #ECFDF5; color: #059669; border: 1px solid #D1FAE5; }
-        .kpi-icon-blue { background: #EFF6FF; color: #2563EB; border: 1px solid #DBEAFE; }
-        .kpi-icon-violet { background: #FAF5FF; color: #7C3AED; border: 1px solid #F3E8FF; }
+        .kpi-icon-indigo { background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; }
+        .kpi-icon-emerald { background: #d1fae5; color: #059669; border: 1px solid #a7f3d0; }
+        .kpi-icon-blue { background: #dbeafe; color: #2563eb; border: 1px solid #bfdbfe; }
+        .kpi-icon-purple { background: #f3e8ff; color: #9333ea; border: 1px solid #e9d5ff; }
 
         .portal-kpi-num {
-          font-family: 'Outfit', sans-serif !important;
-          font-size: 32px;
+          font-size: 22px;
           font-weight: 800;
-          color: #0F172A;
-          line-height: 1.1;
+          color: #0f172a;
+          line-height: 1.15;
           letter-spacing: -0.02em;
-          margin-bottom: 0.65rem;
+          margin-bottom: 6px;
         }
 
         .portal-kpi-badge {
           display: inline-flex;
           align-items: center;
-          font-size: 0.72rem;
-          font-weight: 600;
-          padding: 0.22rem 0.55rem;
-          border-radius: 6px;
+          font-size: 10px;
+          font-weight: 700;
+          padding: 2px 8px;
+          border-radius: 999px;
           width: fit-content;
+          line-height: 1.35;
         }
 
-        .kpi-badge-rose { background: #FFF1F2; color: #9F1239; }
-        .kpi-badge-emerald { background: #ECFDF5; color: #065F46; }
-        .kpi-badge-blue { background: #EFF6FF; color: #1D4ED8; }
-        .kpi-badge-violet { background: #FAF5FF; color: #6D28D9; }
+        .kpi-badge-amber { background: #fef3c7; color: #d97706; }
+        .kpi-badge-indigo { background: #eef2ff; color: #4338ca; }
+        .kpi-badge-emerald { background: #d1fae5; color: #059669; }
+        .kpi-badge-blue { background: #dbeafe; color: #2563eb; }
+        .kpi-badge-purple { background: #f3e8ff; color: #9333ea; }
+
+        /* Compact Small Card Grid & Mini Cards */
+        .portal-mini-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+          gap: 10px;
+        }
+
+        .portal-mini-card {
+          background: #ffffff;
+          border: 1px solid #e2e8f0;
+          border-radius: 14px;
+          padding: 12px 14px;
+          box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          gap: 8px;
+          transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease, border-color 0.25s ease;
+          animation: portalFadeUp 0.5s ease both;
+        }
+
+        .portal-mini-card:hover {
+          transform: translateY(-4px);
+          box-shadow: 0 12px 26px -8px rgba(99, 102, 241, 0.22);
+          border-color: #c7d2fe;
+        }
+
+        .portal-anim-fade {
+          animation: portalFadeUp 0.5s ease both;
+        }
+
+        .portal-progress-track {
+          height: 6px;
+          width: 100%;
+          border-radius: 999px;
+          background: #e2e8f0;
+          overflow: hidden;
+        }
+        .portal-progress-fill {
+          height: 100%;
+          border-radius: 999px;
+          background: linear-gradient(90deg, #6366f1 0%, #8b5cf6 100%);
+          animation: growBar 0.7s ease both;
+        }
 
         /* Monospace Code Tag for IDs */
         .portal-code-tag {
           font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace !important;
-          font-size: 0.74rem;
-          color: #475569;
-          background: #F1F5F9;
-          padding: 2px 6px;
-          border-radius: 4px;
-          border: 1px solid #E2E8F0;
+          font-size: 0.72rem;
+          color: #4338ca;
+          background: #eef2ff;
+          padding: 2px 7px;
+          border-radius: 6px;
+          border: 1px solid #e0e7ff;
           display: inline-block;
           margin-top: 3px;
-          max-width: 150px;
+          max-width: 165px;
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
         }
 
-        /* Table & Row Hover Tint */
+        /* Table & Row Hover Tint + Fade Up */
         .portal-row {
           transition: background-color 0.15s ease;
+          animation: portalFadeUp 0.45s ease both;
         }
 
         .portal-row:hover {
-          background-color: #F8FAFC;
+          background-color: #f5f7ff !important;
         }
 
         .btn-deactivate:hover {
-          background: #FEF2F2 !important;
-          border-color: #FECACA !important;
-          color: #DC2626 !important;
+          background: #fff1f2 !important;
+          border-color: #fecdd3 !important;
+          color: #e11d48 !important;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .portal-kpi-card,
+          .portal-mini-card,
+          .portal-anim-fade,
+          .portal-row,
+          .portal-status-dot-green,
+          .portal-pulse-dot,
+          .portal-progress-fill,
+          .spin-loader {
+            animation: none !important;
+          }
+          .portal-kpi-card,
+          .portal-mini-card,
+          .portal-rail-btn,
+          .portal-header-btn-outline,
+          .portal-header-btn-primary,
+          .portal-header-btn-ghost {
+            transition: none !important;
+            transform: none !important;
+          }
+          .portal-kpi-card:hover,
+          .portal-mini-card:hover,
+          .portal-rail-btn:hover {
+            transform: none !important;
+          }
         }
 
         /* Responsive Breakpoints */
-        @media (max-width: 1024px) {
+        @media (max-width: 1100px) {
+          .portal-icon-rail {
+            width: 220px;
+          }
+          .portal-main-content {
+            margin-left: 220px;
+            padding: 26px 24px;
+          }
           .portal-kpi-grid {
             grid-template-columns: repeat(2, 1fr);
           }
@@ -1397,22 +1832,26 @@ export default function TechnikPortal() {
         @media (max-width: 820px) {
           .portal-glass-sheet {
             flex-direction: column;
-            border-radius: 20px;
+            border-radius: 0;
           }
           .portal-icon-rail {
             width: 100%;
+            height: auto;
+            min-height: auto;
+            max-height: none;
+            bottom: auto;
+            left: auto;
             flex-direction: row;
             justify-content: flex-start;
             border-right: none;
-            border-bottom: 1px solid #E2E8F0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
             padding: 0.75rem 1rem;
             overflow-x: auto;
-            gap: 0.65rem;
+            gap: 0.55rem;
             position: sticky;
             top: 0;
             z-index: 20;
-            border-radius: 20px 20px 0 0;
-            max-height: none;
+            border-radius: 0;
           }
           .portal-rail-brand,
           .portal-rail-section-title,
@@ -1422,42 +1861,51 @@ export default function TechnikPortal() {
           .portal-rail-btn {
             width: auto;
             flex-shrink: 0;
-            padding: 0.55rem 0.85rem;
+            padding: 0.5rem 0.85rem;
             margin-bottom: 0;
           }
           .portal-main-content {
-            padding: 1.5rem 1.25rem;
-            border-top-right-radius: 0;
-            border-bottom-left-radius: 20px;
-            border-bottom-right-radius: 20px;
+            margin-left: 0;
+            min-height: auto;
+            padding: 22px 18px;
+            border-radius: 0;
           }
-        }
-
-        @media (max-width: 560px) {
           .portal-kpi-grid {
             grid-template-columns: 1fr;
           }
         }
       `}</style>
 
-      {/* Toast Notification Banner */}
+      {/* Executive Ambient Background Layer (Precision Grid, Soft Auroras & Subtle Light Beams) */}
+      <div className="portal-pro-backdrop" aria-hidden="true">
+        <div className="portal-pro-grid" />
+        <div className="portal-pro-aurora-indigo" />
+        <div className="portal-pro-aurora-violet" />
+        <div className="portal-pro-aurora-sky" />
+        <div className="portal-pro-beam-h1" />
+        <div className="portal-pro-beam-h2" />
+        <div className="portal-pro-beam-v1" />
+      </div>
+
+      {/* Dark Toast Notification Banner (Bottom-Right) */}
       {toast && (
         <div style={{
           position: 'fixed',
-          top: '24px',
+          bottom: '24px',
           right: '24px',
           zIndex: 99999,
-          minWidth: '340px',
-          maxWidth: '480px',
-          background: toast.type === 'success' ? '#064e3b' : toast.type === 'error' ? '#7f1d1d' : '#0f172a',
+          minWidth: '300px',
+          maxWidth: '420px',
+          background: '#0f172a',
           color: '#ffffff',
-          borderLeft: `5px solid ${toast.type === 'success' ? '#10b981' : toast.type === 'error' ? '#ef4444' : '#38bdf8'}`,
-          borderRadius: '12px',
-          padding: '1rem 1.25rem',
-          boxShadow: '0 12px 35px rgba(0,0,0,0.35)',
+          border: '1px solid rgba(255,255,255,0.08)',
+          borderLeft: `4px solid ${toast.type === 'success' ? '#10b981' : toast.type === 'error' ? '#f43f5e' : '#6366f1'}`,
+          borderRadius: '14px',
+          padding: '0.85rem 1.1rem',
+          boxShadow: '0 18px 40px -8px rgba(15, 23, 42, 0.45)',
           display: 'flex',
           alignItems: 'flex-start',
-          gap: '0.85rem',
+          gap: '0.75rem',
           animation: 'slideInToast 0.3s cubic-bezier(0.16, 1, 0.3, 1)'
         }}>
           <div style={{ marginTop: '2px', flexShrink: 0 }}>
@@ -1498,140 +1946,171 @@ export default function TechnikPortal() {
           <div>
             <div className="portal-rail-brand">
               <div className="portal-brand-logo">
-                <ShieldCheck size={20} color="#9F1239" />
+                <img
+                  src={logoImg}
+                  alt="Technik Olympiad Crest"
+                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                />
               </div>
               <div className="portal-brand-text">
-                <div className="portal-brand-title">TECHNIK</div>
-                <div className="portal-brand-subtitle">Console</div>
+                <div className="portal-brand-title">
+                  TECHNIK <span style={{ color: '#f97316' }}>OLYMPIAD</span>
+                </div>
+                <div className="portal-brand-subtitle">Administration Portal</div>
               </div>
             </div>
 
             <div className="portal-rail-section-title">
-              <span>Navigation</span>
+              <span>NAVIGATION</span>
+              <span style={{ fontSize: '9px', color: '#818cf8', letterSpacing: '0.08em' }}>6 MODULES</span>
             </div>
 
             <button
               type="button"
-              onClick={() => setActiveTab('pride-nominations')}
+              onClick={() => handleSwitchTab('pride-nominations')}
               className={`portal-rail-btn ${activeTab === 'pride-nominations' ? 'active' : ''}`}
               title="Pride Award Nominated Students"
               aria-label="Pride Award Nominated Students"
             >
-              <div className="portal-rail-icon-box">
-                <Trophy size={16} />
-              </div>
+              <div className="portal-rail-icon-box" aria-hidden="true">🏆</div>
               <span className="portal-rail-label">Pride Nominations</span>
-              {pendingPrideCount > 0 && <span className="portal-rail-dot" />}
+              {pendingPrideCount > 0 ? (
+                <span className="portal-rail-dot" />
+              ) : (
+                <span className="portal-rail-count">{prideNominations.length}</span>
+              )}
             </button>
 
             <button
               type="button"
-              onClick={() => setActiveTab('olympiad-registrations')}
+              onClick={() => handleSwitchTab('olympiad-registrations')}
               className={`portal-rail-btn ${activeTab === 'olympiad-registrations' ? 'active' : ''}`}
               title="Olympiad Registered Students"
               aria-label="Olympiad Registered Students"
             >
-              <div className="portal-rail-icon-box">
-                <UserCheck size={16} />
-              </div>
+              <div className="portal-rail-icon-box" aria-hidden="true">🎓</div>
               <span className="portal-rail-label">Olympiad Students</span>
+              <span className="portal-rail-count">{olympiadRegistrations.length}</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setActiveTab('olympiad-test')}
+              onClick={() => handleSwitchTab('olympiad-test')}
               className={`portal-rail-btn ${activeTab === 'olympiad-test' ? 'active' : ''}`}
               title="Olympiad Test & Proctoring Portal"
               aria-label="Olympiad Test & Proctoring Portal"
             >
-              <div className="portal-rail-icon-box">
-                <Monitor size={16} />
-              </div>
-              <span className="portal-rail-label">Test & Proctoring</span>
+              <div className="portal-rail-icon-box" aria-hidden="true">🖥️</div>
+              <span className="portal-rail-label">Test &amp; Proctoring</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setActiveTab('news-events')}
+              onClick={() => handleSwitchTab('news-events')}
               className={`portal-rail-btn ${activeTab === 'news-events' ? 'active' : ''}`}
               title="Latest News & Upcoming Events"
               aria-label="Latest News & Upcoming Events"
             >
-              <div className="portal-rail-icon-box">
-                <BellRing size={16} />
-              </div>
-              <span className="portal-rail-label">News & Events</span>
-              {newsEventsList.length > 0 && <span className="portal-rail-dot" />}
+              <div className="portal-rail-icon-box" aria-hidden="true">📢</div>
+              <span className="portal-rail-label">News &amp; Events</span>
+              {newsEventsList.length > 0 ? (
+                <span className="portal-rail-count">{newsEventsList.length}</span>
+              ) : (
+                <span className="portal-rail-count">0</span>
+              )}
             </button>
 
             <button
               type="button"
-              onClick={() => setActiveTab('admin-users')}
+              onClick={() => handleSwitchTab('admin-users')}
               className={`portal-rail-btn ${activeTab === 'admin-users' ? 'active' : ''}`}
               title="Conducting Professionals & Admins"
               aria-label="Conducting Professionals & Admins"
             >
-              <div className="portal-rail-icon-box">
-                <Users size={16} />
-              </div>
+              <div className="portal-rail-icon-box" aria-hidden="true">🛡️</div>
               <span className="portal-rail-label">Portal Admins</span>
+              <span className="portal-rail-count">{adminUsersList.length}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSwitchTab('study-materials')}
+              className={`portal-rail-btn ${activeTab === 'study-materials' ? 'active' : ''}`}
+              title="Class & Subject Study Materials"
+              aria-label="Class & Subject Study Materials"
+            >
+              <div className="portal-rail-icon-box" aria-hidden="true">📚</div>
+              <span className="portal-rail-label">Study Materials</span>
             </button>
           </div>
 
           <div className="portal-rail-footer">
             <div className="portal-user-badge">
-              <div className="portal-user-avatar">
-                <UserCheck size={16} />
-              </div>
-              <div className="portal-user-meta">
-                <div className="portal-user-title">Super Admin</div>
-                <div className="portal-user-status">
-                  <span className="portal-status-dot-green" />
-                  <span>Session Active</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                <div className="portal-user-avatar">
+                  <UserCheck size={16} />
+                </div>
+                <div className="portal-user-meta">
+                  <div className="portal-user-title">Super Admin</div>
+                  <div className="portal-user-status">
+                    <span className="portal-status-dot-green" />
+                    <span>Session Active</span>
+                  </div>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Sign out"
+                aria-label="Sign out"
+                style={{
+                  width: '30px',
+                  height: '30px',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(255, 255, 255, 0.12)',
+                  background: 'rgba(255, 255, 255, 0.06)',
+                  color: '#cbd5e1',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  flexShrink: 0
+                }}
+              >
+                <LogOut size={14} />
+              </button>
             </div>
           </div>
         </nav>
 
         {/* Main Content Area */}
         <main className="portal-main-content">
-          {/* Header */}
-          <header style={styles.headerCard}>
-            <div style={styles.headerContent}>
-              <div style={styles.headerTitleGroup}>
-                <div style={styles.adminBadge}>
-                  <span className="portal-pulse-dot" />
-                  <span>TECHNIK OFFICIAL CONDUCTING PROFESSIONALS PORTAL</span>
-                </div>
-                <h1 style={styles.headerTitle} className="header-title-modern">
-                  Technik Portal
-                </h1>
-                <p style={styles.headerDesc}>
-                  Centralized management system for official Technik Olympiad conducting professionals, regional admins, and pride award evaluation committees.
-                </p>
-              </div>
-
+          {/* Header Action Bar */}
+          <header style={{ ...styles.headerCard, paddingBottom: '14px' }}>
+            <div className="portal-header-row" style={{ justifyContent: 'flex-end' }}>
               {/* Action Buttons: "+ Add news / event", "+ Add user" & "Sign out" */}
-              <div style={styles.headerActionsBox}>
+              <div className="portal-header-actions">
                 <button
                   onClick={handleOpenAddNewsEvent}
+                  className="portal-header-btn-outline"
                   style={styles.addNewsHeaderBtn}
                 >
-                  <Megaphone size={16} />
+                  <Megaphone size={15} />
                   <span>+ Add news / event</span>
                 </button>
 
                 <button
                   onClick={openAddUserModal}
+                  className="portal-header-btn-primary"
                   style={styles.addUserHeaderBtn}
                 >
-                  <UserPlus size={16} />
+                  <UserPlus size={15} />
                   <span>+ Add user</span>
                 </button>
 
                 <button
                   onClick={handleLogout}
+                  className="portal-header-btn-ghost"
                   style={styles.signOutHeaderBtn}
                 >
                   <LogOut size={15} />
@@ -1641,15 +2120,15 @@ export default function TechnikPortal() {
             </div>
           </header>
 
-          {/* 4 KPI Metric Cards */}
+          {/* 4 Compact Small KPI Metric Cards */}
           <section className="portal-kpi-grid" aria-label="Portal statistics">
             <div className="portal-kpi-card">
               <div className="portal-kpi-top">
                 <span className="portal-kpi-label">Pride award nominations</span>
-                <div className="portal-kpi-icon kpi-icon-rose"><Trophy size={18} /></div>
+                <div className="portal-kpi-icon kpi-icon-indigo"><Trophy size={14} /></div>
               </div>
               <div className="portal-kpi-num">{totalPrideCount}</div>
-              <div className="portal-kpi-badge kpi-badge-rose">
+              <div className={`portal-kpi-badge ${pendingPrideCount > 0 ? 'kpi-badge-amber' : 'kpi-badge-emerald'}`}>
                 {pendingPrideCount > 0 ? `${pendingPrideCount} pending review` : 'All reviewed'}
               </div>
             </div>
@@ -1657,7 +2136,7 @@ export default function TechnikPortal() {
             <div className="portal-kpi-card">
               <div className="portal-kpi-top">
                 <span className="portal-kpi-label">Olympiad registered students</span>
-                <div className="portal-kpi-icon kpi-icon-emerald"><UserCheck size={18} /></div>
+                <div className="portal-kpi-icon kpi-icon-emerald"><UserCheck size={14} /></div>
               </div>
               <div className="portal-kpi-num">{totalOlympiadCount}</div>
               <div className="portal-kpi-badge kpi-badge-emerald">Active registry</div>
@@ -1666,7 +2145,7 @@ export default function TechnikPortal() {
             <div className="portal-kpi-card">
               <div className="portal-kpi-top">
                 <span className="portal-kpi-label">News &amp; event updates</span>
-                <div className="portal-kpi-icon kpi-icon-blue"><BellRing size={18} /></div>
+                <div className="portal-kpi-icon kpi-icon-blue"><BellRing size={14} /></div>
               </div>
               <div className="portal-kpi-num">{newsEventsList.length}</div>
               <div className="portal-kpi-badge kpi-badge-blue">{totalNewsCount} news • {totalEventsCount} events</div>
@@ -1675,37 +2154,41 @@ export default function TechnikPortal() {
             <div className="portal-kpi-card">
               <div className="portal-kpi-top">
                 <span className="portal-kpi-label">Conducting professionals</span>
-                <div className="portal-kpi-icon kpi-icon-violet"><Users size={18} /></div>
+                <div className="portal-kpi-icon kpi-icon-purple"><Users size={14} /></div>
               </div>
               <div className="portal-kpi-num">{adminUsersList.length}</div>
-              <div className="portal-kpi-badge kpi-badge-violet">Verified conductors</div>
+              <div className="portal-kpi-badge kpi-badge-purple">Verified conductors</div>
             </div>
           </section>
 
-          {/* Section Heading */}
-          <div style={styles.sectionHeader}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-              {activeTab === 'pride-nominations' && <Trophy size={18} color="#9F1239" />}
-              {activeTab === 'olympiad-registrations' && <UserCheck size={18} color="#9F1239" />}
-              {activeTab === 'olympiad-test' && <Monitor size={18} color="#9F1239" />}
-              {activeTab === 'news-events' && <BellRing size={18} color="#9F1239" />}
-              {activeTab === 'admin-users' && <Users size={18} color="#9F1239" />}
-              <h2 style={styles.sectionTitle}>
-                {activeTab === 'pride-nominations' && `Pride award nominated students (${totalPrideCount})`}
-                {activeTab === 'olympiad-registrations' && `Olympiad registered students (${totalOlympiadCount})`}
-                {activeTab === 'olympiad-test' && 'Olympiad test & proctoring portal'}
-                {activeTab === 'news-events' && `Latest news & upcoming events updates (${newsEventsList.length})`}
-                {activeTab === 'admin-users' && `Conducting professionals & admins (${adminUsersList.length})`}
-              </h2>
+          {/* Section Heading (omitted for olympiad-test since OlympiadTestManager renders its own portal header) */}
+          {activeTab !== 'olympiad-test' && (
+            <div style={styles.sectionHeader} className="portal-anim-fade">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                <span style={{ fontSize: '22px', lineHeight: 1 }} aria-hidden="true">
+                  {activeTab === 'pride-nominations' && '🏆'}
+                  {activeTab === 'olympiad-registrations' && '🎓'}
+                  {activeTab === 'news-events' && '📢'}
+                  {activeTab === 'admin-users' && '🛡️'}
+                  {activeTab === 'study-materials' && '📚'}
+                </span>
+                <h2 style={styles.sectionTitle}>
+                  {activeTab === 'pride-nominations' && `Pride award nominated students (${totalPrideCount})`}
+                  {activeTab === 'olympiad-registrations' && `Olympiad registered students (${totalOlympiadCount})`}
+                  {activeTab === 'news-events' && `Latest news & upcoming events updates (${newsEventsList.length})`}
+                  {activeTab === 'admin-users' && `Conducting professionals & admins (${adminUsersList.length})`}
+                  {activeTab === 'study-materials' && 'Class & subject curriculum materials (PDF)'}
+                </h2>
+              </div>
+              <p style={styles.sectionDesc}>
+                {activeTab === 'pride-nominations' && 'Review school submissions, examine achievement proof files, and issue awards.'}
+                {activeTab === 'olympiad-registrations' && 'Review verified student candidates, competition tracks, and exam center allocations.'}
+                {activeTab === 'news-events' && 'Add, update, publish and manage announcements that appear live on the website cards.'}
+                {activeTab === 'admin-users' && 'Authorized administrators and exam conducting officers. Soft delete & portal-only roles supported.'}
+                {activeTab === 'study-materials' && 'Upload protected PDF curriculum materials by class and subject for read-only, TECHNIK-watermarked viewing in school portals.'}
+              </p>
             </div>
-            <p style={styles.sectionDesc}>
-              {activeTab === 'pride-nominations' && 'Review school submissions, examine achievement proof files, and issue awards.'}
-              {activeTab === 'olympiad-registrations' && 'Review verified student candidates, competition tracks, and exam center allocations.'}
-              {activeTab === 'olympiad-test' && 'Configure active examination windows, access codes, and live student proctoring logs.'}
-              {activeTab === 'news-events' && 'Add, update, publish and manage announcements that appear live on the website cards.'}
-              {activeTab === 'admin-users' && 'Authorized administrators and exam conducting officers. Soft delete & portal-only roles supported.'}
-            </p>
-          </div>
+          )}
 
           {/* Filter Control Bar for News & Events */}
           {activeTab === 'news-events' && (
@@ -1748,7 +2231,7 @@ export default function TechnikPortal() {
           )}
 
           {/* Filter Control Bar for Nominations & Registrations */}
-          {activeTab !== 'admin-users' && activeTab !== 'news-events' && activeTab !== 'olympiad-test' && (
+          {activeTab !== 'admin-users' && activeTab !== 'news-events' && activeTab !== 'olympiad-test' && activeTab !== 'study-materials' && (
             <div style={styles.filterBar}>
               <div style={styles.searchWrapper}>
                 <Search size={16} color="#94a3b8" style={{ marginLeft: '10px' }} />
@@ -1775,6 +2258,10 @@ export default function TechnikPortal() {
                   <option value="Grade 6">Grade 6</option>
                   <option value="Grade 7">Grade 7</option>
                   <option value="Grade 8">Grade 8</option>
+                  <option value="Grade 9">Grade 9</option>
+                  <option value="Grade 10">Grade 10</option>
+                  <option value="Grade 11">Grade 11</option>
+                  <option value="Grade 12">Grade 12</option>
                 </select>
 
                 <span style={styles.filterLabel}>Year:</span>
@@ -1827,10 +2314,10 @@ export default function TechnikPortal() {
 
           {/* TAB CONTENT 1: PRIDE AWARD NOMINATIONS */}
           {activeTab === 'pride-nominations' && (
-            <div style={styles.tableCard}>
+            <div style={styles.tableCard} className="portal-anim-fade">
               <div style={styles.tableHeader}>
                 <h3 style={styles.tableTitle}>
-                  <Trophy size={18} color="#f97316" style={{ marginRight: '8px' }} />
+                  <Trophy size={17} color="#6366f1" style={{ marginRight: '8px' }} />
                   Students Nominated for Technik Pride Award
                 </h3>
                 <span style={styles.tableSubtitle}>Review school submissions, examine achievement proof files, and issue awards.</span>
@@ -1856,7 +2343,7 @@ export default function TechnikPortal() {
                       </tr>
                     ) : (
                       filteredPride.map((item) => (
-                        <tr key={item.id} style={styles.tr}>
+                        <tr key={item.id} className="portal-row" style={styles.tr}>
                           <td style={styles.td}>
                             <div style={styles.studentNameText}>{item.studentName}</div>
                             <div className="portal-code-tag">{item.id}</div>
@@ -1875,7 +2362,7 @@ export default function TechnikPortal() {
                           <td style={styles.td}>
                             {item.proofFile ? (
                               <a
-                                href={item.proofFile.startsWith('http') ? item.proofFile : `${API_BASE_URL}${item.proofFile}`}
+                                href={item.proofFile.startsWith('http') ? item.proofFile : `${PRIDE_AWARD_API_URL}${item.proofFile}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 style={styles.fileLink}
@@ -1891,52 +2378,72 @@ export default function TechnikPortal() {
                           </td>
                           <td style={styles.td}>
                             {(item.status === 'Selected for Pride Award' || item.status === 'selected for pride award') && (
-                              <span style={{ ...styles.statusBadge, background: 'rgba(37, 99, 235, 0.15)', color: '#2563eb', border: '1px solid rgba(37, 99, 235, 0.3)' }}>
+                              <span style={{ ...styles.statusBadge, background: '#dbeafe', color: '#2563eb', border: '1px solid #bfdbfe' }}>
                                 <Star size={12} style={{ marginRight: '4px' }} fill="#2563eb" /> Selected for Pride Award
                               </span>
                             )}
                             {(item.status === 'Participant' || item.status === 'participant') && (
-                              <span style={{ ...styles.statusBadge, background: 'rgba(100, 116, 139, 0.15)', color: '#475569', border: '1px solid rgba(100, 116, 139, 0.3)' }}>
-                                <UserCheck size={12} style={{ marginRight: '4px' }} /> Participant
+                              <span style={{ ...styles.statusBadge, background: '#ffe4e6', color: '#e11d48', border: '1px solid #fecdd3' }}>
+                                <X size={12} style={{ marginRight: '4px' }} /> Participant
                               </span>
                             )}
                             {item.status === 'Approved' && (
-                              <span style={{ ...styles.statusBadge, background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+                              <span style={{ ...styles.statusBadge, background: '#d1fae5', color: '#059669', border: '1px solid #a7f3d0' }}>
                                 <CheckCircle2 size={12} style={{ marginRight: '4px' }} /> Approved
                               </span>
                             )}
                             {item.status === 'Award Issued' && (
-                              <span style={{ ...styles.statusBadge, background: 'rgba(249, 115, 22, 0.15)', color: '#f97316', border: '1px solid rgba(249, 115, 22, 0.3)' }}>
+                              <span style={{ ...styles.statusBadge, background: '#f3e8ff', color: '#9333ea', border: '1px solid #e9d5ff' }}>
                                 <Award size={12} style={{ marginRight: '4px' }} /> Award Issued
                               </span>
                             )}
                             {(item.status === 'Pending Review' || item.status === 'Submitted & Under Review' || (!item.status)) && (
-                              <span style={{ ...styles.statusBadge, background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
+                              <span style={{ ...styles.statusBadge, background: '#fef3c7', color: '#d97706', border: '1px solid #fde68a' }}>
                                 <Clock size={12} style={{ marginRight: '4px' }} /> Pending Review
                               </span>
                             )}
                           </td>
                           <td style={styles.td}>
                             <div style={styles.actionBtnGroup}>
-                              {/* 1. Pending Review: Admin approves student for Pride Award */}
+                              {/* 1. Pending Review: Admin approves or rejects nomination */}
                               {(item.status === 'Pending Review' || item.status === 'Submitted & Under Review' || !item.status) && (
-                                <button
-                                  onClick={() => handleApproveNomination(item.id)}
-                                  disabled={actionLoadingId === `approve-${item.id}`}
-                                  style={{
-                                    ...styles.approveBtn,
-                                    opacity: actionLoadingId === `approve-${item.id}` ? 0.7 : 1,
-                                    cursor: actionLoadingId === `approve-${item.id}` ? 'wait' : 'pointer'
-                                  }}
-                                  title="Approve Nomination"
-                                >
-                                  {actionLoadingId === `approve-${item.id}` ? (
-                                    <RefreshCw size={13} className="spin-loader" />
-                                  ) : (
-                                    <Check size={13} />
-                                  )}
-                                  <span>{actionLoadingId === `approve-${item.id}` ? 'Approving...' : 'Approve'}</span>
-                                </button>
+                                <>
+                                  <button
+                                    onClick={() => handleApproveNomination(item.id)}
+                                    disabled={actionLoadingId === `approve-${item.id}`}
+                                    style={{
+                                      ...styles.approveBtn,
+                                      opacity: actionLoadingId === `approve-${item.id}` ? 0.7 : 1,
+                                      cursor: actionLoadingId === `approve-${item.id}` ? 'wait' : 'pointer'
+                                    }}
+                                    title="Approve Nomination"
+                                  >
+                                    {actionLoadingId === `approve-${item.id}` ? (
+                                      <RefreshCw size={13} className="spin-loader" />
+                                    ) : (
+                                      <Check size={13} />
+                                    )}
+                                    <span>{actionLoadingId === `approve-${item.id}` ? 'Approving...' : 'Approve'}</span>
+                                  </button>
+
+                                  <button
+                                    onClick={() => handleRejectNomination(item.id)}
+                                    disabled={actionLoadingId === `reject-${item.id}`}
+                                    style={{
+                                      ...styles.rejectBtn,
+                                      opacity: actionLoadingId === `reject-${item.id}` ? 0.7 : 1,
+                                      cursor: actionLoadingId === `reject-${item.id}` ? 'wait' : 'pointer'
+                                    }}
+                                    title="Reject - Mark as Participant"
+                                  >
+                                    {actionLoadingId === `reject-${item.id}` ? (
+                                      <RefreshCw size={13} className="spin-loader" />
+                                    ) : (
+                                      <X size={13} />
+                                    )}
+                                    <span>{actionLoadingId === `reject-${item.id}` ? 'Rejecting...' : 'Reject'}</span>
+                                  </button>
+                                </>
                               )}
 
                               {/* 2. After Approval: Shortlist and Reject buttons */}
@@ -2038,13 +2545,13 @@ export default function TechnikPortal() {
                                   ) : (
                                     <Star size={13} fill="#ffffff" />
                                   )}
-                                  <span>{actionLoadingId === `shortlist-${item.id}` ? 'Shortlisting...' : 'Shortlist'}</span>
+                                  <span>{actionLoadingId === `shortlist-${item.id}` ? 'Shortlisting...' : 'Reopen'}</span>
                                 </button>
                               )}
 
                               {/* 5. Award Issued */}
                               {item.status === 'Award Issued' && (
-                                <span style={{ fontSize: '0.75rem', color: '#10b981', fontWeight: 600 }}>Completed</span>
+                                <span style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 700 }}>Completed</span>
                               )}
                             </div>
                           </td>
@@ -2059,63 +2566,60 @@ export default function TechnikPortal() {
 
           {/* TAB CONTENT 2: OLYMPIAD REGISTERED STUDENTS */}
           {activeTab === 'olympiad-registrations' && (
-            <div style={styles.tableCard}>
-              <div style={styles.tableHeader}>
-                <h3 style={styles.tableTitle}>
-                  <UserCheck size={18} color="#38bdf8" style={{ marginRight: '8px' }} />
-                  Students Registered for Technik Olympiad
-                </h3>
-                <span style={styles.tableSubtitle}>Verified list of student entries registered for upcoming Olympiad tracks.</span>
-              </div>
+            <div className="portal-anim-fade">
+              {filteredOlympiad.length === 0 ? (
+                <div style={{ ...styles.tableCard, ...styles.emptyTd }}>
+                  No registered students found matching filter criteria.
+                </div>
+              ) : (
+                <div className="portal-mini-grid">
+                  {filteredOlympiad.map((item, idx) => (
+                    <div
+                      key={item.rollNo || idx}
+                      className="portal-mini-card"
+                      style={{ animationDelay: `${Math.min(idx * 0.04, 0.35)}s` }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0f172a', lineHeight: 1.25 }}>
+                            {item.studentName}
+                          </div>
+                          <div className="portal-code-tag">{item.rollNo}</div>
+                        </div>
+                        <span style={{ ...styles.gradeBadge, fontSize: '10px', padding: '2px 7px', flexShrink: 0 }}>
+                          {item.grade}
+                        </span>
+                      </div>
 
-              <div style={styles.tableResponsive}>
-                <table style={styles.table}>
-                  <thead>
-                    <tr style={styles.thRow}>
-                      <th style={styles.th}>Roll Number &amp; Student</th>
-                      <th style={styles.th}>School Name</th>
-                      <th style={styles.th}>Grade</th>
-                      <th style={styles.th}>Olympiad Competition Track</th>
-                      <th style={styles.th}>Exam Hub</th>
-                      <th style={styles.th}>Verification &amp; Hall Ticket</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredOlympiad.length === 0 ? (
-                      <tr>
-                        <td colSpan="6" style={styles.emptyTd}>No registered students found matching filter criteria.</td>
-                      </tr>
-                    ) : (
-                      filteredOlympiad.map((item) => (
-                        <tr key={item.rollNo} style={styles.tr}>
-                          <td style={styles.td}>
-                            <div style={styles.studentNameText}>{item.studentName}</div>
-                            <div style={styles.rollNoBadge}>{item.rollNo}</div>
-                          </td>
-                          <td style={styles.td}>
-                            <div style={styles.schoolNameText}>{item.schoolName}</div>
-                            <div style={styles.subText}>Reg: {item.registeredDate}</div>
-                          </td>
-                          <td style={styles.td}>
-                            <span style={styles.gradeBadge}>{item.grade}</span>
-                          </td>
-                          <td style={styles.td}>
-                            <div style={styles.trackText}>{item.track}</div>
-                          </td>
-                          <td style={styles.td}>
-                            <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#334155' }}>{item.examCenter}</div>
-                          </td>
-                          <td style={styles.td}>
-                            <span style={{ ...styles.statusBadge, background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
-                              <CheckCircle2 size={12} style={{ marginRight: '4px' }} /> {item.verificationStatus}
-                            </span>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: '0.78rem', color: '#1e293b' }}>{item.schoolName}</div>
+                        <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px' }}>
+                          Track: <strong style={{ color: '#4338ca' }}>{item.track}</strong>
+                        </div>
+                        <div style={{ fontSize: '0.71rem', color: '#64748b', marginTop: '2px' }}>
+                          Hub: {item.examCenter} • Reg: {item.registeredDate}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '6px', borderTop: '1px solid #f1f5f9' }}>
+                        <span style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          padding: '2px 8px',
+                          borderRadius: '999px',
+                          background: '#d1fae5',
+                          color: '#059669'
+                        }}>
+                          <CheckCircle2 size={11} /> {item.verificationStatus}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -2129,11 +2633,11 @@ export default function TechnikPortal() {
 
           {/* TAB CONTENT 3: ADMIN USERS ROSTER */}
           {activeTab === 'admin-users' && (
-            <div style={styles.tableCard}>
+            <div style={styles.tableCard} className="portal-anim-fade">
               <div style={{ ...styles.tableHeader, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
                 <div>
                   <h3 style={styles.tableTitle}>
-                    <Users size={18} color="#10b981" style={{ marginRight: '8px' }} />
+                    <Users size={17} color="#6366f1" style={{ marginRight: '8px' }} />
                     Registered Technik Conducting Professionals &amp; Admins
                   </h3>
                   <span style={styles.tableSubtitle}>
@@ -2200,7 +2704,7 @@ export default function TechnikPortal() {
                       </tr>
                     ) : (
                       adminUsersList.map((usr) => (
-                        <tr key={usr.id} style={{ ...styles.tr, opacity: usr.deleted ? 0.65 : 1 }}>
+                        <tr key={usr.id} className="portal-row" style={{ ...styles.tr, opacity: usr.deleted ? 0.65 : 1 }}>
                           <td style={styles.td}>
                             <div style={styles.studentNameText}>{usr.name}</div>
                             <div className="portal-code-tag">{usr.id}</div>
@@ -2299,182 +2803,171 @@ export default function TechnikPortal() {
 
           {/* TAB CONTENT 4: LATEST NEWS & UPCOMING EVENTS MANAGEMENT */}
           {activeTab === 'news-events' && (
-            <div style={styles.tableCard}>
-              <div style={{ ...styles.tableHeader, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-                <div>
-                  <h3 style={styles.tableTitle}>
-                    <BellRing size={18} color="#8b5cf6" style={{ marginRight: '8px' }} />
-                    Latest News &amp; Upcoming Events Updates
-                  </h3>
-                  <span style={styles.tableSubtitle}>
-                    Add, update, publish and manage announcements that appear live on the website cards.
-                  </span>
+            <div className="portal-anim-fade">
+              <div style={{ ...styles.tableCard, marginBottom: '12px' }}>
+                <div style={{ ...styles.tableHeader, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', borderBottom: 'none' }}>
+                  <div>
+                    <h3 style={styles.tableTitle}>
+                      <BellRing size={17} color="#8b5cf6" style={{ marginRight: '8px' }} />
+                      Latest News &amp; Upcoming Events Updates
+                    </h3>
+                    <span style={styles.tableSubtitle}>
+                      Add, update, publish and manage announcements that appear live on the website cards.
+                    </span>
+                  </div>
+                  <button
+                    onClick={handleOpenAddNewsEvent}
+                    className="portal-header-btn-primary"
+                    style={styles.addUserBtnSmall}
+                  >
+                    <PlusCircle size={15} /> + Add News / Event
+                  </button>
                 </div>
-                <button
-                  onClick={handleOpenAddNewsEvent}
-                  style={{
-                    ...styles.addUserBtnSmall,
-                    background: 'linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%)',
-                    boxShadow: '0 4px 12px rgba(139, 92, 246, 0.3)'
-                  }}
-                >
-                  <PlusCircle size={15} /> + Add News / Event
-                </button>
               </div>
 
-              <div style={styles.tableResponsive}>
-                <table style={styles.table}>
-                  <thead>
-                    <tr style={styles.thRow}>
-                      <th style={styles.th}>Type &amp; Title</th>
-                      <th style={styles.th}>Category</th>
-                      <th style={styles.th}>Date / Schedule</th>
-                      <th style={styles.th}>Location / Target</th>
-                      <th style={styles.th}>Status</th>
-                      <th style={styles.th}>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredNewsEvents.length === 0 ? (
-                      <tr>
-                        <td colSpan="6" style={styles.emptyTd}>No news or events found matching filter criteria. Click "+ Add News / Event" to publish an update.</td>
-                      </tr>
-                    ) : (
-                      filteredNewsEvents.map((item) => (
-                        <tr key={item.id} style={styles.tr}>
-                          <td style={styles.td}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                              <span style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                fontSize: '0.72rem',
-                                fontWeight: 800,
-                                padding: '0.2rem 0.55rem',
-                                borderRadius: '6px',
-                                textTransform: 'uppercase',
-                                background: item.type === 'EVENT' ? '#ffedd5' : '#ede9fe',
-                                color: item.type === 'EVENT' ? '#c2410c' : '#6d28d9',
-                                border: `1px solid ${item.type === 'EVENT' ? '#fdba74' : '#ddd6fe'}`
-                              }}>
-                                {item.type === 'EVENT' ? <CalendarDays size={11} /> : <Newspaper size={11} />}
-                                {item.type}
-                              </span>
-                              <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.9rem' }}>
-                                {item.title}
-                              </div>
-                            </div>
-                            {item.description && (
-                              <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px', lineHeight: '1.4', maxWidth: '420px' }}>
-                                {item.description.length > 90 ? `${item.description.substring(0, 90)}...` : item.description}
-                              </div>
-                            )}
-                          </td>
-                          <td style={styles.td}>
-                            <span style={{
-                              display: 'inline-block',
-                              fontSize: '0.76rem',
-                              fontWeight: 700,
-                              color: '#2563eb',
-                              background: '#eff6ff',
-                              border: '1px solid #bfdbfe',
-                              padding: '0.2rem 0.6rem',
-                              borderRadius: '6px'
-                            }}>
-                              {item.category || 'General'}
-                            </span>
-                          </td>
-                          <td style={styles.td}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.82rem', fontWeight: 600, color: '#334155' }}>
-                              <Clock size={13} color="#64748b" />
-                              {item.date || 'Active / Live'}
-                            </div>
-                          </td>
-                          <td style={styles.td}>
-                            <div style={{ fontSize: '0.82rem', color: '#475569', fontWeight: 500 }}>
-                              {item.location || (item.linkUrl ? `Link: ${item.linkUrl}` : 'Website Homepage')}
-                            </div>
-                          </td>
-                          <td style={styles.td}>
-                            <button
-                              onClick={() => handleTogglePublishStatus(item)}
-                              disabled={actionLoadingId === `toggle-publish-${item.id}`}
-                              style={{
-                                background: item.isPublished ? 'rgba(16, 185, 129, 0.15)' : 'rgba(100, 116, 139, 0.15)',
-                                color: item.isPublished ? '#10b981' : '#64748b',
-                                border: `1px solid ${item.isPublished ? 'rgba(16, 185, 129, 0.3)' : 'rgba(100, 116, 139, 0.3)'}`,
-                                padding: '0.3rem 0.65rem',
-                                borderRadius: '20px',
-                                fontSize: '0.74rem',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px'
-                              }}
-                              title="Click to toggle live website visibility"
-                            >
-                              {item.isPublished ? (
-                                <>
-                                  <CheckCircle2 size={12} /> Live on Home
-                                </>
-                              ) : (
-                                <>
-                                  <Clock size={12} /> Draft (Hidden)
-                                </>
-                              )}
-                            </button>
-                          </td>
-                          <td style={styles.td}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                              <button
-                                onClick={() => handleOpenEditNewsEvent(item)}
-                                style={{
-                                  background: '#f1f5f9',
-                                  border: '1px solid #cbd5e1',
-                                  borderRadius: '6px',
-                                  padding: '0.35rem 0.6rem',
-                                  color: '#2563eb',
-                                  cursor: 'pointer',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                  fontSize: '0.78rem',
-                                  fontWeight: 700
-                                }}
-                                title="Edit News / Event (PUT)"
-                              >
-                                <Edit3 size={13} /> Edit
-                              </button>
-                              <button
-                                onClick={() => handleDeleteNewsEvent(item.id, item.title)}
-                                disabled={actionLoadingId === `delete-news-${item.id}`}
-                                style={{
-                                  background: '#fef2f2',
-                                  border: '1px solid #fecaca',
-                                  borderRadius: '6px',
-                                  padding: '0.35rem 0.6rem',
-                                  color: '#ef4444',
-                                  cursor: 'pointer',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                  fontSize: '0.78rem',
-                                  fontWeight: 700
-                                }}
-                                title="Delete item"
-                              >
-                                <Trash2 size={13} /> Delete
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              {filteredNewsEvents.length === 0 ? (
+                <div style={{ ...styles.tableCard, ...styles.emptyTd }}>
+                  No news or events found matching filter criteria. Click "+ Add News / Event" to publish an update.
+                </div>
+              ) : (
+                <div className="portal-mini-grid">
+                  {filteredNewsEvents.map((item, idx) => (
+                    <div
+                      key={item.id}
+                      className="portal-mini-card"
+                      style={{ animationDelay: `${Math.min(idx * 0.04, 0.35)}s` }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                        <span style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          padding: '2px 8px',
+                          borderRadius: '999px',
+                          textTransform: 'uppercase',
+                          background: item.type === 'EVENT' ? '#fef3c7' : '#f3e8ff',
+                          color: item.type === 'EVENT' ? '#d97706' : '#9333ea',
+                          border: `1px solid ${item.type === 'EVENT' ? '#fde68a' : '#e9d5ff'}`
+                        }}>
+                          {item.type === 'EVENT' ? <CalendarDays size={10} /> : <Newspaper size={10} />}
+                          {item.type}
+                        </span>
+                        <span style={{ fontSize: '11px', fontWeight: 600, color: '#64748b', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                          <Clock size={11} /> {item.date || 'Active / Live'}
+                        </span>
+                      </div>
+
+                      <div>
+                        <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.88rem', lineHeight: 1.3 }}>
+                          {item.title}
+                        </div>
+                        {item.description && (
+                          <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px', lineHeight: 1.4 }}>
+                            {item.description.length > 90 ? `${item.description.substring(0, 90)}...` : item.description}
+                          </div>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                        <span style={{
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          color: '#2563eb',
+                          background: '#dbeafe',
+                          padding: '2px 7px',
+                          borderRadius: '6px'
+                        }}>
+                          {item.category || 'General'}
+                        </span>
+                        <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 500 }}>
+                          {item.location || (item.linkUrl ? `Link: ${item.linkUrl}` : 'Website Homepage')}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', paddingTop: '8px', borderTop: '1px solid #f1f5f9' }}>
+                        <button
+                          onClick={() => handleTogglePublishStatus(item)}
+                          disabled={actionLoadingId === `toggle-publish-${item.id}`}
+                          style={{
+                            background: item.isPublished ? '#d1fae5' : '#f1f5f9',
+                            color: item.isPublished ? '#059669' : '#64748b',
+                            border: `1px solid ${item.isPublished ? '#a7f3d0' : '#e2e8f0'}`,
+                            padding: '3px 9px',
+                            borderRadius: '999px',
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px'
+                          }}
+                          title="Click to toggle live website visibility"
+                        >
+                          {item.isPublished ? (
+                            <>
+                              <CheckCircle2 size={11} /> Live on Home
+                            </>
+                          ) : (
+                            <>
+                              <Clock size={11} /> Draft (Hidden)
+                            </>
+                          )}
+                        </button>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <button
+                            onClick={() => handleOpenEditNewsEvent(item)}
+                            style={{
+                              background: '#eef2ff',
+                              border: '1px solid #c7d2fe',
+                              borderRadius: '7px',
+                              padding: '4px 8px',
+                              color: '#4338ca',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontSize: '11px',
+                              fontWeight: 700
+                            }}
+                            title="Edit News / Event (PUT)"
+                          >
+                            <Edit3 size={12} /> Edit
+                          </button>
+                          <button
+                            onClick={() => handleDeleteNewsEvent(item.id, item.title)}
+                            disabled={actionLoadingId === `delete-news-${item.id}`}
+                            style={{
+                              background: '#ffe4e6',
+                              border: '1px solid #fecdd3',
+                              borderRadius: '7px',
+                              padding: '4px 8px',
+                              color: '#e11d48',
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontSize: '11px',
+                              fontWeight: 700
+                            }}
+                            title="Delete item"
+                          >
+                            <Trash2 size={12} /> Delete
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
+          )}
+
+          {/* TAB CONTENT 6: STUDY MATERIALS UPLOAD & CATALOG */}
+          {activeTab === 'study-materials' && (
+            <AdminStudyMaterialsManager />
           )}
 
         </main>
@@ -2488,7 +2981,7 @@ export default function TechnikPortal() {
           <div style={{ ...styles.addUserModalCard, maxWidth: '640px' }}>
             <div style={styles.modalHeaderRow}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <Megaphone size={20} color="#8b5cf6" />
+                <Megaphone size={20} color="#6366f1" />
                 <h3 style={styles.modalHeaderTitle}>
                   {isEditingNewsEvent ? 'Update News / Event Announcement' : 'Add Latest News or Upcoming Event'}
                 </h3>
@@ -2505,7 +2998,7 @@ export default function TechnikPortal() {
               {/* Type selector */}
               <div style={styles.formField}>
                 <label style={styles.formLabel}>Update Category Type <span style={{ color: '#ef4444' }}>*</span></label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '0.75rem' }}>
                   <button
                     type="button"
                     onClick={() => setNewsEventForm({ ...newsEventForm, type: 'NEWS' })}
@@ -2563,7 +3056,7 @@ export default function TechnikPortal() {
               </div>
 
               {/* Category & Date in 2 cols */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1rem' }}>
                 <div style={styles.formField}>
                   <label style={styles.formLabel}>Category Tag</label>
                   <select
@@ -2595,7 +3088,7 @@ export default function TechnikPortal() {
               </div>
 
               {/* Location & Link in 2 cols */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1rem' }}>
                 <div style={styles.formField}>
                   <label style={styles.formLabel}>Venue / Location {newsEventForm.type === 'EVENT' ? '(For Event)' : '(Optional)'}</label>
                   <input
@@ -2692,7 +3185,7 @@ export default function TechnikPortal() {
 
             <div style={styles.modalHeaderRow}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <UserPlus size={20} color="#f97316" />
+                <UserPlus size={20} color="#6366f1" />
                 <h3 style={styles.modalHeaderTitle}>Add Technik Conducting Professional / Admin</h3>
               </div>
               <button
@@ -2739,7 +3232,7 @@ export default function TechnikPortal() {
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1rem' }}>
                 <div style={styles.formField}>
                   <label style={styles.formLabel}>Assigned Access Role</label>
                   <select
@@ -2916,7 +3409,7 @@ export default function TechnikPortal() {
               <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0f172a', marginBottom: '0.75rem' }}>
                 + Add New Technik Portal Role
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '0.75rem', marginBottom: '0.75rem' }}>
                 <div>
                   <label style={styles.formLabel}>Role Name <span style={{ color: '#ef4444' }}>*</span></label>
                   <input
@@ -2982,44 +3475,42 @@ export default function TechnikPortal() {
 const styles = {
   // Login Screen Styles
   loginPageOverlay: {
+    position: 'relative',
+    isolation: 'isolate',
     minHeight: '100vh',
-    backgroundColor: '#FAF5F5',
-    backgroundImage: `
-      linear-gradient(to right, rgba(159, 18, 57, 0.35) 1.25px, transparent 1.25px),
-      linear-gradient(to bottom, rgba(159, 18, 57, 0.35) 1.25px, transparent 1.25px)
-    `,
-    backgroundSize: '38px 38px',
-    backgroundAttachment: 'fixed',
+    backgroundColor: '#f5f7fb',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     padding: '2.5rem 1.5rem',
-    fontFamily: "'Plus Jakarta Sans', 'Inter', -apple-system, sans-serif",
+    fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
   },
   loginCard: {
+    position: 'relative',
+    zIndex: 1,
     background: '#FFFFFF',
-    border: '1px solid #E2E8F0',
+    border: '1px solid #e2e8f0',
     borderRadius: '20px',
     padding: '2.5rem',
     maxWidth: '460px',
     width: '100%',
-    boxShadow: '0 20px 40px rgba(0, 0, 0, 0.06)',
+    boxShadow: '0 24px 60px -16px rgba(15, 23, 42, 0.12)',
   },
   loginHeader: {
     textAlign: 'center',
     marginBottom: '1.75rem',
   },
   loginLogoBox: {
-    width: '56px',
-    height: '56px',
+    width: '60px',
+    height: '60px',
     borderRadius: '16px',
-    background: '#FFF1F2',
-    border: '1px solid #FFE4E6',
+    background: '#ffffff',
+    border: '2px solid rgba(251, 191, 36, 0.65)',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     margin: '0 auto 1.15rem auto',
-    color: '#9F1239',
+    boxShadow: '0 8px 22px -6px rgba(99, 102, 241, 0.28)',
   },
   loginTitle: {
     fontSize: '1.35rem',
@@ -3080,10 +3571,10 @@ const styles = {
     outline: 'none',
   },
   primaryAuthBtn: {
-    background: '#9F1239',
+    background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
     color: '#FFFFFF',
     border: 'none',
-    borderRadius: '10px',
+    borderRadius: '12px',
     padding: '0.85rem 1.35rem',
     fontSize: '0.92rem',
     fontWeight: 700,
@@ -3092,7 +3583,7 @@ const styles = {
     alignItems: 'center',
     justifyContent: 'center',
     gap: '0.5rem',
-    boxShadow: '0 4px 12px rgba(159, 18, 57, 0.25)',
+    boxShadow: '0 8px 20px -4px rgba(99, 102, 241, 0.45)',
     transition: 'all 0.2s ease',
   },
   secondaryAuthBtn: {
@@ -3125,21 +3616,17 @@ const styles = {
   },
   pageBackground: {
     minHeight: '100vh',
-    padding: '2.5rem 1.5rem',
-    fontFamily: "'Plus Jakarta Sans', 'Inter', -apple-system, sans-serif",
-    backgroundColor: '#FAF5F5',
-    backgroundImage: `
-      linear-gradient(to right, rgba(159, 18, 57, 0.35) 1.25px, transparent 1.25px),
-      linear-gradient(to bottom, rgba(159, 18, 57, 0.35) 1.25px, transparent 1.25px)
-    `,
-    backgroundSize: '38px 38px',
-    backgroundAttachment: 'fixed',
+    width: '100%',
+    padding: 0,
+    margin: 0,
+    fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
+    backgroundColor: '#f5f7fb',
   },
   headerCard: {
     background: 'transparent',
     borderRadius: '0',
-    padding: '0 0 1.25rem 0',
-    color: '#0F172A',
+    padding: '0 0 8px 0',
+    color: '#0f172a',
     marginBottom: '0',
     boxShadow: 'none',
     border: 'none',
@@ -3149,108 +3636,113 @@ const styles = {
     justifyContent: 'space-between',
     alignItems: 'flex-start',
     flexWrap: 'wrap',
-    gap: '1.5rem',
+    gap: '1.25rem',
   },
   headerTitleGroup: {
-    maxWidth: '820px',
+    maxWidth: '760px',
   },
   adminBadge: {
     display: 'inline-flex',
     alignItems: 'center',
-    gap: '0.45rem',
-    fontSize: '0.72rem',
+    gap: '8px',
+    fontSize: '11px',
     fontWeight: 800,
-    color: '#9F1239',
-    background: '#FFF1F2',
-    padding: '0.35rem 0.85rem',
-    borderRadius: '20px',
-    border: '1px solid #FFE4E6',
+    color: '#4338ca',
+    background: '#eef2ff',
+    padding: '5px 12px',
+    borderRadius: '999px',
+    border: '1px solid #c7d2fe',
     letterSpacing: '0.08em',
-    marginBottom: '0.85rem',
+    marginBottom: '12px',
     textTransform: 'uppercase',
   },
   headerTitle: {
-    fontSize: '2.15rem',
+    fontSize: '44px',
     fontWeight: 800,
-    fontFamily: "'Outfit', 'Plus Jakarta Sans', -apple-system, sans-serif !important",
-    marginBottom: '0.4rem',
-    color: '#0F172A',
+    lineHeight: 1.08,
+    fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif !important",
+    margin: '0 0 8px 0',
+    background: 'linear-gradient(135deg, #0f172a 0%, #4338ca 55%, #8b5cf6 100%)',
+    WebkitBackgroundClip: 'text',
+    WebkitTextFillColor: 'transparent',
+    color: '#0f172a',
     letterSpacing: '-0.03em',
   },
   headerDesc: {
-    fontSize: '0.9rem',
-    color: '#64748B',
+    fontSize: '0.92rem',
+    color: '#64748b',
     lineHeight: '1.55',
+    margin: 0,
   },
   headerActionsBox: {
     display: 'flex',
     alignItems: 'center',
-    gap: '0.75rem',
+    gap: '10px',
     flexWrap: 'wrap',
   },
   addNewsHeaderBtn: {
-    background: '#FFFFFF',
-    color: '#1E293B',
-    border: '1px solid #CBD5E1',
-    padding: '0.7rem 1.25rem',
+    background: '#ffffff',
+    color: '#0f172a',
+    border: '1px solid #e2e8f0',
+    padding: '0.65rem 1.15rem',
     borderRadius: '12px',
-    fontSize: '0.85rem',
+    fontSize: '0.84rem',
     fontWeight: 700,
     cursor: 'pointer',
     display: 'inline-flex',
     alignItems: 'center',
     gap: '0.45rem',
-    boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)',
-    transition: 'all 0.15s ease',
+    boxShadow: '0 2px 6px rgba(15, 23, 42, 0.04)',
+    transition: 'all 0.2s ease',
   },
   addUserHeaderBtn: {
-    background: '#9F1239',
-    color: '#FFFFFF',
+    background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
+    color: '#ffffff',
     border: 'none',
-    padding: '0.7rem 1.25rem',
+    padding: '0.65rem 1.2rem',
     borderRadius: '12px',
-    fontSize: '0.85rem',
+    fontSize: '0.84rem',
     fontWeight: 700,
     cursor: 'pointer',
     display: 'inline-flex',
     alignItems: 'center',
     gap: '0.45rem',
-    boxShadow: '0 4px 12px rgba(159, 18, 57, 0.25)',
-    transition: 'all 0.15s ease',
+    boxShadow: '0 8px 20px -4px rgba(99, 102, 241, 0.45)',
+    transition: 'all 0.2s ease',
   },
   signOutHeaderBtn: {
     background: 'transparent',
-    color: '#64748B',
+    color: '#64748b',
     border: '1px solid transparent',
-    padding: '0.7rem 1.15rem',
+    padding: '0.65rem 1rem',
     borderRadius: '12px',
-    fontSize: '0.85rem',
+    fontSize: '0.84rem',
     fontWeight: 600,
     cursor: 'pointer',
     display: 'inline-flex',
     alignItems: 'center',
     gap: '0.45rem',
-    transition: 'all 0.15s ease',
+    transition: 'all 0.2s ease',
   },
 
   // Active Section Header Inside Main Area
   sectionHeader: {
-    margin: '0 0 1.25rem 0',
+    margin: '0 0 14px 0',
     display: 'flex',
     flexDirection: 'column',
-    gap: '0.25rem',
+    gap: '4px',
   },
   sectionTitle: {
-    fontSize: '1.25rem',
+    fontSize: '24px',
     fontWeight: 800,
-    fontFamily: "'Outfit', 'Plus Jakarta Sans', -apple-system, sans-serif !important",
-    color: '#0F172A',
+    fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif !important",
+    color: '#0f172a',
     letterSpacing: '-0.02em',
     margin: 0,
   },
   sectionDesc: {
-    fontSize: '0.86rem',
-    color: '#64748B',
+    fontSize: '0.85rem',
+    color: '#64748b',
     margin: 0,
     lineHeight: '1.45',
   },
@@ -3269,25 +3761,22 @@ const styles = {
     justifyContent: 'space-between',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: '1rem',
-    background: 'rgba(255, 255, 255, 0.78)',
-    backdropFilter: 'blur(16px)',
-    WebkitBackdropFilter: 'blur(16px)',
-    padding: '0.85rem 1.25rem',
-    borderRadius: '16px',
-    border: '1px solid rgba(255, 255, 255, 0.9)',
-    boxShadow: '0 2px 8px rgba(0, 0, 0, 0.02)',
-    marginBottom: '1.5rem',
+    gap: '0.85rem',
+    background: '#ffffff',
+    padding: '12px 16px',
+    borderRadius: '14px',
+    border: '1px solid #e2e8f0',
+    boxShadow: '0 2px 8px rgba(15, 23, 42, 0.03)',
+    marginBottom: '16px',
   },
   searchWrapper: {
     display: 'flex',
     alignItems: 'center',
-    background: 'rgba(248, 250, 252, 0.85)',
-    border: '1px solid #CBD5E1',
+    background: '#f8fafc',
+    border: '1px solid #e2e8f0',
     borderRadius: '10px',
-    flex: '1 1 300px',
-    maxWidth: '450px',
-    boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.02)',
+    flex: '1 1 280px',
+    maxWidth: '420px',
   },
   searchInput: {
     border: 'none',
@@ -3313,35 +3802,33 @@ const styles = {
     gap: '0.25rem',
   },
   selectInput: {
-    padding: '0.55rem 0.85rem',
+    padding: '0.5rem 0.8rem',
     borderRadius: '10px',
-    border: '1px solid #CBD5E1',
+    border: '1px solid #e2e8f0',
     fontSize: '0.82rem',
     outline: 'none',
-    background: 'rgba(248, 250, 252, 0.85)',
-    color: '#0F172A',
+    background: '#f8fafc',
+    color: '#0f172a',
     fontWeight: 600,
     cursor: 'pointer',
   },
   tableCard: {
-    background: 'rgba(255, 255, 255, 0.78)',
-    backdropFilter: 'blur(16px)',
-    WebkitBackdropFilter: 'blur(16px)',
-    borderRadius: '18px',
-    border: '1px solid rgba(255, 255, 255, 0.9)',
-    boxShadow: '0 4px 16px -2px rgba(15, 23, 42, 0.03)',
+    background: '#ffffff',
+    borderRadius: '16px',
+    border: '1px solid #e2e8f0',
+    boxShadow: '0 4px 16px -4px rgba(15, 23, 42, 0.04)',
     overflow: 'hidden',
   },
   tableHeader: {
-    padding: '1.25rem 1.5rem 1rem 1.5rem',
-    borderBottom: '1px solid rgba(226, 232, 240, 0.8)',
-    background: 'rgba(255, 255, 255, 0.45)',
+    padding: '16px 20px',
+    borderBottom: '1px solid #e2e8f0',
+    background: '#ffffff',
   },
   tableTitle: {
-    fontSize: '1.05rem',
+    fontSize: '1rem',
     fontWeight: 800,
-    fontFamily: "'Outfit', 'Plus Jakarta Sans', -apple-system, sans-serif !important",
-    color: '#0F172A',
+    fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif !important",
+    color: '#0f172a',
     letterSpacing: '-0.02em',
     display: 'flex',
     alignItems: 'center',
@@ -3349,7 +3836,7 @@ const styles = {
   },
   tableSubtitle: {
     fontSize: '0.8rem',
-    color: '#64748B',
+    color: '#64748b',
   },
   tableResponsive: {
     overflowX: 'auto',
@@ -3360,16 +3847,16 @@ const styles = {
     textAlign: 'left',
   },
   thRow: {
-    background: 'rgba(248, 250, 252, 0.7)',
-    borderBottom: '1px solid rgba(226, 232, 240, 0.8)',
+    background: '#f8fafc',
+    borderBottom: '1px solid #e2e8f0',
   },
   th: {
-    padding: '0.9rem 1.25rem',
-    fontSize: '0.74rem',
+    padding: '11px 16px',
+    fontSize: '11px',
     fontWeight: 700,
-    color: '#64748B',
+    color: '#64748b',
     textTransform: 'uppercase',
-    letterSpacing: '0.05em',
+    letterSpacing: '0.06em',
   },
   tr: {
     borderBottom: '1px solid #F1F5F9',
@@ -3399,10 +3886,10 @@ const styles = {
     display: 'inline-block',
     fontSize: '0.74rem',
     fontWeight: 700,
-    color: '#9F1239',
-    background: '#FFF1F2',
-    border: '1px solid #FFE4E6',
-    padding: '0.25rem 0.6rem',
+    color: '#4338ca',
+    background: '#eef2ff',
+    border: '1px solid #c7d2fe',
+    padding: '0.24rem 0.6rem',
     borderRadius: '8px',
   },
   rollNoBadge: {
@@ -3440,7 +3927,7 @@ const styles = {
     alignItems: 'center',
     fontSize: '0.8rem',
     fontWeight: 600,
-    color: '#9F1239',
+    color: '#4338ca',
     textDecoration: 'none',
   },
   statusBadge: {
@@ -3512,63 +3999,63 @@ const styles = {
     display: 'inline-flex',
     alignItems: 'center',
     gap: '0.25rem',
-    background: '#0D9488',
+    background: '#059669',
     color: '#ffffff',
     border: 'none',
     borderRadius: '8px',
-    padding: '0.4rem 0.75rem',
-    fontSize: '0.74rem',
+    padding: '0.38rem 0.72rem',
+    fontSize: '0.73rem',
     fontWeight: 700,
     cursor: 'pointer',
-    boxShadow: '0 2px 8px rgba(13, 148, 136, 0.25)',
+    boxShadow: '0 2px 8px rgba(5, 150, 105, 0.25)',
   },
   awardBtn: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: '0.25rem',
-    background: '#9F1239',
+    background: '#9333ea',
     color: '#ffffff',
     border: 'none',
     borderRadius: '8px',
-    padding: '0.4rem 0.75rem',
-    fontSize: '0.74rem',
+    padding: '0.38rem 0.72rem',
+    fontSize: '0.73rem',
     fontWeight: 700,
     cursor: 'pointer',
-    boxShadow: '0 2px 8px rgba(159, 18, 57, 0.25)',
+    boxShadow: '0 2px 8px rgba(147, 51, 234, 0.25)',
   },
   shortlistBtn: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: '0.25rem',
-    background: '#881337',
+    background: '#4338ca',
     color: '#ffffff',
     border: 'none',
     borderRadius: '8px',
-    padding: '0.4rem 0.75rem',
-    fontSize: '0.74rem',
+    padding: '0.38rem 0.72rem',
+    fontSize: '0.73rem',
     fontWeight: 700,
     cursor: 'pointer',
-    boxShadow: '0 2px 8px rgba(136, 19, 55, 0.25)',
+    boxShadow: '0 2px 8px rgba(67, 56, 202, 0.25)',
   },
   rejectBtn: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: '0.25rem',
-    background: '#DC2626',
+    background: '#e11d48',
     color: '#ffffff',
     border: 'none',
     borderRadius: '8px',
-    padding: '0.4rem 0.75rem',
-    fontSize: '0.74rem',
+    padding: '0.38rem 0.72rem',
+    fontSize: '0.73rem',
     fontWeight: 700,
     cursor: 'pointer',
-    boxShadow: '0 2px 8px rgba(220, 38, 38, 0.25)',
+    boxShadow: '0 2px 8px rgba(225, 29, 72, 0.22)',
   },
   addUserBtnSmall: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: '0.35rem',
-    background: '#9F1239',
+    background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
     color: '#ffffff',
     border: 'none',
     borderRadius: '10px',
@@ -3576,7 +4063,7 @@ const styles = {
     fontSize: '0.8rem',
     fontWeight: 700,
     cursor: 'pointer',
-    boxShadow: '0 4px 12px rgba(159, 18, 57, 0.25)',
+    boxShadow: '0 6px 16px -4px rgba(99, 102, 241, 0.45)',
   },
   emptyTd: {
     padding: '3rem',
@@ -3687,7 +4174,7 @@ const styles = {
     transition: 'all 0.2s ease',
   },
   submitUserBtn: {
-    background: '#9F1239',
+    background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
     color: '#FFFFFF',
     border: 'none',
     borderRadius: '10px',
@@ -3698,7 +4185,7 @@ const styles = {
     display: 'inline-flex',
     alignItems: 'center',
     gap: '0.45rem',
-    boxShadow: '0 4px 12px rgba(159, 18, 57, 0.25)',
+    boxShadow: '0 8px 20px -4px rgba(99, 102, 241, 0.45)',
     transition: 'all 0.2s ease',
   }
 };

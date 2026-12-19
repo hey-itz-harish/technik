@@ -17,7 +17,7 @@ export default function CodeVerification() {
   const location = useLocation();
 
   const email = location.state?.email || '';
-  const rememberMe = location.state?.rememberMe ?? true;
+  const [rememberMe, setRememberMe] = useState(location.state?.rememberMe ?? true);
 
   // Hooks must run unconditionally on every render — the "no email"
   // early-return happens further below, after all hooks are declared.
@@ -212,6 +212,24 @@ export default function CodeVerification() {
                 <span>{errorMessage}</span>
               </div>
             )}
+
+            <label style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              fontSize: '0.84rem',
+              fontWeight: 600,
+              color: '#475569',
+              cursor: 'pointer'
+            }}>
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+                style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#0284c7' }}
+              />
+              <span>Remember this browser session</span>
+            </label>
 
             <button type="submit" disabled={isVerifying} style={styles.submitBtnGold}>
               {isVerifying ? (

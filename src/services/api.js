@@ -6,9 +6,80 @@ const defaultBaseUrl = isLocalhost
   ? 'http://localhost:8080'
   : 'https://technik-server.onrender.com';
 
-const rawBaseUrl = (import.meta.env.VITE_API_BASE_URL || import.meta.env.API_BASE_URL || defaultBaseUrl).trim();
-const normalizedUrl = (!/^https?:\/\//i.test(rawBaseUrl) && rawBaseUrl) ? `http://${rawBaseUrl}` : rawBaseUrl;
-export const API_BASE_URL = normalizedUrl.replace(/\/+$/, '');
+const normalizeServiceUrl = (raw, fallback) => {
+  const chosen = (raw || '').trim();
+  if (!chosen) {
+    return (fallback || '').trim().replace(/\/+$/, '');
+  }
+  if (!isLocalhost && /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(chosen)) {
+    return (fallback || '').trim().replace(/\/+$/, '');
+  }
+  const withProto = (!/^https?:\/\//i.test(chosen) && chosen) ? `http://${chosen}` : chosen;
+  return withProto.replace(/\/+$/, '');
+};
+
+const rawBaseUrl = (import.meta.env.VITE_API_BASE_URL || import.meta.env.API_BASE_URL || '').trim();
+export const API_BASE_URL = normalizeServiceUrl(rawBaseUrl, defaultBaseUrl);
+
+// Microservice Base URLs (from .env, falling back cleanly to API_BASE_URL)
+export const CORE_API_URL = normalizeServiceUrl(
+  import.meta.env.VITE_CORE_GATEWAY_URL || import.meta.env.API_CORE_GATEWAY_URL,
+  API_BASE_URL
+);
+export const ASSESSMENT_API_URL = normalizeServiceUrl(
+  import.meta.env.VITE_ASSESSMENT_SERVICE_URL || import.meta.env.API_ASSESSMENT_SERVICE_URL,
+  API_BASE_URL
+);
+export const OLYMPIAD_API_URL = normalizeServiceUrl(
+  import.meta.env.VITE_OLYMPIAD_SERVICE_URL || import.meta.env.API_OLYMPIAD_SERVICE_URL,
+  API_BASE_URL
+);
+export const QUESTION_PAPER_API_URL = normalizeServiceUrl(
+  import.meta.env.VITE_QUESTION_PAPER_SERVICE_URL || import.meta.env.API_QUESTION_PAPER_SERVICE_URL,
+  API_BASE_URL
+);
+export const PRIDE_AWARD_API_URL = normalizeServiceUrl(
+  import.meta.env.VITE_PRIDE_AWARD_SERVICE_URL || import.meta.env.API_PRIDE_AWARD_SERVICE_URL,
+  API_BASE_URL
+);
+
+/**
+ * Resolves any API path to the exact configured backend microservice URL.
+ */
+export function serviceUrl(path) {
+  if (
+    path.startsWith('/api/school/academic-assessment') ||
+    path.startsWith('/api/school/academic-intel') ||
+    path.startsWith('/api/student/academic-reports')
+  ) {
+    return `${ASSESSMENT_API_URL}${path}`;
+  }
+  if (
+    path.startsWith('/api/olympiad-exam') ||
+    path.startsWith('/api/olympiad') ||
+    path.startsWith('/api/public/olympiad-tests') ||
+    path.startsWith('/api/student/olympiad') ||
+    path.startsWith('/api/school/olympiad') ||
+    path.startsWith('/api/school/certificates') ||
+    path.startsWith('/api/admin/olympiad')
+  ) {
+    return `${OLYMPIAD_API_URL}${path}`;
+  }
+  if (
+    path.startsWith('/api/school/question-bank') ||
+    path.startsWith('/api/school/paper-generator')
+  ) {
+    return `${QUESTION_PAPER_API_URL}${path}`;
+  }
+  if (
+    path.startsWith('/api/technik-pride') ||
+    path.startsWith('/api/admin/pride-nominations') ||
+    path.startsWith('/api/school/upload-document')
+  ) {
+    return `${PRIDE_AWARD_API_URL}${path}`;
+  }
+  return `${CORE_API_URL}${path}`;
+}
 
 let cachedCsrfToken = '';
 
@@ -86,7 +157,7 @@ export async function registerSchoolApi(payload) {
     coordinatorEmail: coordinator.email || coordinator.coordinatorEmail || ""
   };
 
-  const response = await fetch(`${API_BASE_URL}/api/school/register`, {
+  const response = await fetch(serviceUrl(`/api/school/register`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
@@ -101,7 +172,7 @@ export async function registerSchoolApi(payload) {
  * Supports both School Connected mode (with schoolCode / schoolId) and Independent mode.
  */
 export async function registerStudentApi(payload) {
-  const response = await fetch(`${API_BASE_URL}/api/student/register`, {
+  const response = await fetch(serviceUrl(`/api/student/register`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
@@ -119,7 +190,7 @@ export async function verifySchoolCodeApi(schoolCode) {
     throw new Error('Please enter a School Code or School ID.');
   }
   const cleanCode = schoolCode.trim();
-  const response = await fetch(`${API_BASE_URL}/api/school/details?schoolCode=${encodeURIComponent(cleanCode)}`, {
+  const response = await fetch(serviceUrl(`/api/school/details?schoolCode=${encodeURIComponent(cleanCode)}`), {
     method: 'GET',
     headers: { 'Accept': 'application/json' },
     credentials: 'include'
@@ -132,7 +203,7 @@ export async function verifySchoolCodeApi(schoolCode) {
  * Activates a school account using the token from the activation email.
  */
 export async function activateAccountApi({ token, type = 'school' }) {
-  const response = await fetch(`${API_BASE_URL}/api/auth/activate`, {
+  const response = await fetch(serviceUrl(`/api/auth/activate`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
@@ -151,7 +222,7 @@ export async function getActivationStatusApi({ email, token, type = 'school' }) 
   if (token) params.append('token', token);
   if (type) params.append('type', type);
 
-  const response = await fetch(`${API_BASE_URL}/api/auth/activation-status?${params.toString()}`, {
+  const response = await fetch(serviceUrl(`/api/auth/activation-status?${params.toString()}`), {
     method: 'GET',
     credentials: 'include'
   });
@@ -163,7 +234,7 @@ export async function getActivationStatusApi({ email, token, type = 'school' }) 
  * Asks the backend to resend a fresh activation email (frontend "Resend" button).
  */
 export async function resendActivationApi({ email, type = 'school' }) {
-  const response = await fetch(`${API_BASE_URL}/api/auth/resend-activation`, {
+  const response = await fetch(serviceUrl(`/api/auth/resend-activation`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
@@ -179,14 +250,14 @@ export async function resendActivationApi({ email, type = 'school' }) {
  */
 export function getMfaSetupQrSrc(email, actToken, type = 'school') {
   const params = new URLSearchParams({ email, actToken, type });
-  return `${API_BASE_URL}/api/auth/mfa/setup?${params.toString()}`;
+  return serviceUrl(`/api/auth/mfa/setup?${params.toString()}`);
 }
 
 /**
  * Confirms the code entered from the authenticator app during MFA setup.
  */
 export async function verifyMfaSetupApi({ email, code, actToken, type = 'school' }) {
-  const response = await fetch(`${API_BASE_URL}/api/auth/mfa/verify-setup`, {
+  const response = await fetch(serviceUrl(`/api/auth/mfa/verify-setup`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
@@ -201,12 +272,12 @@ export async function verifyMfaSetupApi({ email, code, actToken, type = 'school'
  * yet — a verification code has been emailed, and the caller must proceed
  * to code verification.
  */
-export async function loginSchoolApi({ email, password, rememberMe = false }) {
-  const response = await fetch(`${API_BASE_URL}/api/school/login`, {
+export async function loginSchoolApi({ email, password }) {
+  const response = await fetch(serviceUrl(`/api/school/login`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
-    body: JSON.stringify({ email, password, rememberMe })
+    body: JSON.stringify({ email, password })
   });
 
   return parseJsonOrThrow(response);
@@ -216,12 +287,12 @@ export async function loginSchoolApi({ email, password, rememberMe = false }) {
  * Logs a student in with email/rollNo and password. On success, a verification
  * code has been emailed and the student proceeds to code verification.
  */
-export async function loginStudentApi({ email, password, rememberMe = false }) {
-  const response = await fetch(`${API_BASE_URL}/api/student/login`, {
+export async function loginStudentApi({ email, password }) {
+  const response = await fetch(serviceUrl(`/api/student/login`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
-    body: JSON.stringify({ email, password, rememberMe })
+    body: JSON.stringify({ email, password })
   });
 
   return parseJsonOrThrow(response);
@@ -233,7 +304,7 @@ export async function loginStudentApi({ email, password, rememberMe = false }) {
  */
 export async function getMfaStatusApi({ email, type = 'school' }) {
   const params = new URLSearchParams({ email, type });
-  const response = await fetch(`${API_BASE_URL}/api/auth/mfa-status?${params.toString()}`, {
+  const response = await fetch(serviceUrl(`/api/auth/mfa-status?${params.toString()}`), {
     method: 'GET',
     credentials: 'include'
   });
@@ -265,7 +336,7 @@ export function getAuthHeaders(customHeaders = {}, forAdmin = false) {
  */
 export async function verifyCodeApi({ email, code, mode = 'mail', type = 'school', rememberMe = false }) {
   const params = new URLSearchParams({ mode });
-  const response = await fetch(`${API_BASE_URL}/api/auth/verify-otp?${params.toString()}`, {
+  const response = await fetch(serviceUrl(`/api/auth/verify-otp?${params.toString()}`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
@@ -298,7 +369,7 @@ export async function getSchoolProfileApi(schoolId = '') {
   }
 
   const queryStr = params.toString() ? `?${params.toString()}` : '';
-  let response = await fetch(`${API_BASE_URL}/api/school/details${queryStr}`, {
+  let response = await fetch(serviceUrl(`/api/school/details${queryStr}`), {
     method: 'GET',
     headers: getAuthHeaders({}, false),
     credentials: 'include'
@@ -306,7 +377,7 @@ export async function getSchoolProfileApi(schoolId = '') {
 
   // Fallback to /api/auth/me if /api/school/details returns 404 (e.g. before server restart)
   if (response.status === 404) {
-    response = await fetch(`${API_BASE_URL}/api/auth/me`, {
+    response = await fetch(serviceUrl(`/api/auth/me`), {
       method: 'GET',
       headers: getAuthHeaders({}, false),
       credentials: 'include'
@@ -334,7 +405,7 @@ export async function getSchoolStudentsApi({ search = '', gradeLevel = 'All', ye
   if (year && year !== 'All') params.append('year', year);
   if (effectiveSchoolId) params.append('schoolId', effectiveSchoolId);
 
-  const response = await fetch(`${API_BASE_URL}/api/school/students?${params.toString()}`, {
+  const response = await fetch(serviceUrl(`/api/school/students?${params.toString()}`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -347,7 +418,7 @@ export async function getSchoolStudentsApi({ search = '', gradeLevel = 'All', ye
  * Creates a single student record under the school.
  */
 export async function createSchoolStudentApi(payload) {
-  const response = await fetch(`${API_BASE_URL}/api/school/students`, {
+  const response = await fetch(serviceUrl(`/api/school/students`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -360,7 +431,7 @@ export async function createSchoolStudentApi(payload) {
  * Updates a student record.
  */
 export async function updateSchoolStudentApi(studentId, payload) {
-  const response = await fetch(`${API_BASE_URL}/api/school/students/${encodeURIComponent(studentId)}`, {
+  const response = await fetch(serviceUrl(`/api/school/students/${encodeURIComponent(studentId)}`), {
     method: 'PUT',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -373,7 +444,7 @@ export async function updateSchoolStudentApi(studentId, payload) {
  * Deletes a student record (soft delete).
  */
 export async function deleteSchoolStudentApi(studentId) {
-  const response = await fetch(`${API_BASE_URL}/api/school/students/${encodeURIComponent(studentId)}`, {
+  const response = await fetch(serviceUrl(`/api/school/students/${encodeURIComponent(studentId)}`), {
     method: 'DELETE',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -385,7 +456,7 @@ export async function deleteSchoolStudentApi(studentId) {
  * Bulk deletes multiple student records.
  */
 export async function bulkDeleteSchoolStudentsApi(ids = []) {
-  const response = await fetch(`${API_BASE_URL}/api/school/students/bulk-delete`, {
+  const response = await fetch(serviceUrl(`/api/school/students/bulk-delete`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -400,7 +471,7 @@ export async function bulkDeleteSchoolStudentsApi(ids = []) {
 export async function uploadSchoolStudentsExcelApi(payload) {
   const isFormData = typeof FormData !== 'undefined' && payload instanceof FormData;
   const headers = getAuthHeaders(isFormData ? {} : { 'Content-Type': 'application/json' });
-  const response = await fetch(`${API_BASE_URL}/api/school/students/excel`, {
+  const response = await fetch(serviceUrl(`/api/school/students/excel`), {
     method: 'POST',
     headers,
     credentials: 'include',
@@ -419,7 +490,7 @@ export async function getPrideNominationsApi({ year = '', search = '', schoolId 
   if (search) params.append('search', search);
   if (effectiveSchoolId) params.append('schoolId', effectiveSchoolId);
 
-  const response = await fetch(`${API_BASE_URL}/api/technik-pride/nominations?${params.toString()}`, {
+  const response = await fetch(serviceUrl(`/api/technik-pride/nominations?${params.toString()}`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -435,7 +506,7 @@ export async function uploadNominationDocumentApi(file) {
   const formData = new FormData();
   formData.append('file', file);
 
-  const response = await fetch(`${API_BASE_URL}/api/school/upload-document`, {
+  const response = await fetch(serviceUrl(`/api/school/upload-document`), {
     method: 'POST',
     credentials: 'include',
     headers: getAuthHeaders(),
@@ -449,7 +520,7 @@ export async function uploadNominationDocumentApi(file) {
  * Submits nominations for Technik Pride Award (single or batch).
  */
 export async function nominatePrideStudentsApi(payload) {
-  const response = await fetch(`${API_BASE_URL}/api/technik-pride/nominate`, {
+  const response = await fetch(serviceUrl(`/api/technik-pride/nominate`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -463,7 +534,7 @@ export async function nominatePrideStudentsApi(payload) {
  * Registers students for Technik Olympiad tracks.
  */
 export async function registerOlympiadStudentsApi(payload) {
-  const response = await fetch(`${API_BASE_URL}/api/olympiad/register`, {
+  const response = await fetch(serviceUrl(`/api/olympiad/register`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -477,7 +548,7 @@ export async function registerOlympiadStudentsApi(payload) {
  * Admin Authentication & Technik Portal APIs
  */
 export async function loginAdminApi({ email, password }) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/login`, {
+  const response = await fetch(serviceUrl(`/api/admin/login`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -487,7 +558,7 @@ export async function loginAdminApi({ email, password }) {
 }
 
 export async function verifyAdminOtpApi({ email, otp }) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/verify-otp`, {
+  const response = await fetch(serviceUrl(`/api/admin/verify-otp`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -501,7 +572,7 @@ export async function verifyAdminOtpApi({ email, otp }) {
 }
 
 export async function getAdminStatsApi() {
-  const response = await fetch(`${API_BASE_URL}/api/admin/stats`, {
+  const response = await fetch(serviceUrl(`/api/admin/stats`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -510,7 +581,7 @@ export async function getAdminStatsApi() {
 }
 
 export async function getAdminPrideNominationsApi() {
-  const response = await fetch(`${API_BASE_URL}/api/admin/pride-nominations`, {
+  const response = await fetch(serviceUrl(`/api/admin/pride-nominations`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -519,7 +590,7 @@ export async function getAdminPrideNominationsApi() {
 }
 
 export async function updatePrideStatusApi(id, { status, adminStatus = '' }) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/pride-nominations/${id}/status`, {
+  const response = await fetch(serviceUrl(`/api/admin/pride-nominations/${id}/status`), {
     method: 'PATCH',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -529,7 +600,7 @@ export async function updatePrideStatusApi(id, { status, adminStatus = '' }) {
 }
 
 export async function getAdminOlympiadRegistrationsApi() {
-  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-registrations`, {
+  const response = await fetch(serviceUrl(`/api/admin/olympiad-registrations`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -539,7 +610,7 @@ export async function getAdminOlympiadRegistrationsApi() {
 
 export async function getAdminUsersApi(includeDeleted = false) {
   const queryStr = includeDeleted ? '?includeDeleted=true' : '';
-  const response = await fetch(`${API_BASE_URL}/api/admin/users${queryStr}`, {
+  const response = await fetch(serviceUrl(`/api/admin/users${queryStr}`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -548,7 +619,7 @@ export async function getAdminUsersApi(includeDeleted = false) {
 }
 
 export async function createAdminUserApi(payload) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/users`, {
+  const response = await fetch(serviceUrl(`/api/admin/users`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -558,7 +629,7 @@ export async function createAdminUserApi(payload) {
 }
 
 export async function softDeleteAdminUserApi(id) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/users/${id}`, {
+  const response = await fetch(serviceUrl(`/api/admin/users/${id}`), {
     method: 'DELETE',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -567,7 +638,7 @@ export async function softDeleteAdminUserApi(id) {
 }
 
 export async function restoreAdminUserApi(id) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/users/${id}/restore`, {
+  const response = await fetch(serviceUrl(`/api/admin/users/${id}/restore`), {
     method: 'POST',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -576,7 +647,7 @@ export async function restoreAdminUserApi(id) {
 }
 
 export async function assignUserRoleApi(id, { roleId, roleName }) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/users/${id}/role`, {
+  const response = await fetch(serviceUrl(`/api/admin/users/${id}/role`), {
     method: 'PATCH',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -589,7 +660,7 @@ export async function assignUserRoleApi(id, { roleId, roleName }) {
  * Portal Roles Management APIs (Strictly for Technik Portal users, NOT for schools or students)
  */
 export async function getPortalRolesApi() {
-  const response = await fetch(`${API_BASE_URL}/api/admin/roles`, {
+  const response = await fetch(serviceUrl(`/api/admin/roles`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -598,7 +669,7 @@ export async function getPortalRolesApi() {
 }
 
 export async function createPortalRoleApi(payload) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/roles`, {
+  const response = await fetch(serviceUrl(`/api/admin/roles`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -608,7 +679,7 @@ export async function createPortalRoleApi(payload) {
 }
 
 export async function updatePortalRoleApi(id, payload) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/roles/${id}`, {
+  const response = await fetch(serviceUrl(`/api/admin/roles/${id}`), {
     method: 'PUT',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -618,7 +689,7 @@ export async function updatePortalRoleApi(id, payload) {
 }
 
 export async function deletePortalRoleApi(id) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/roles/${id}`, {
+  const response = await fetch(serviceUrl(`/api/admin/roles/${id}`), {
     method: 'DELETE',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -627,7 +698,7 @@ export async function deletePortalRoleApi(id) {
 }
 
 export async function submitContactEnquiryApi(payload) {
-  const response = await fetch(`${API_BASE_URL}/api/contact`, {
+  const response = await fetch(serviceUrl(`/api/contact`), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -648,7 +719,7 @@ export async function getNewsEventsApi(type = '', publishedOnly = false) {
   if (publishedOnly) params.append('published', 'true');
   const queryStr = params.toString() ? `?${params.toString()}` : '';
 
-  const response = await fetch(`${API_BASE_URL}/api/news-events${queryStr}`, {
+  const response = await fetch(serviceUrl(`/api/news-events${queryStr}`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -657,7 +728,7 @@ export async function getNewsEventsApi(type = '', publishedOnly = false) {
 }
 
 export async function createNewsEventApi(payload) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/news-events`, {
+  const response = await fetch(serviceUrl(`/api/admin/news-events`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -667,7 +738,7 @@ export async function createNewsEventApi(payload) {
 }
 
 export async function updateNewsEventApi(id, payload) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/news-events/${id}`, {
+  const response = await fetch(serviceUrl(`/api/admin/news-events/${id}`), {
     method: 'PUT',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -677,7 +748,7 @@ export async function updateNewsEventApi(id, payload) {
 }
 
 export async function deleteNewsEventApi(id) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/news-events/${id}`, {
+  const response = await fetch(serviceUrl(`/api/admin/news-events/${id}`), {
     method: 'DELETE',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -689,7 +760,7 @@ export async function deleteNewsEventApi(id) {
  * Student Portfolio & Skill Compass APIs
  */
 export async function getStudentPortfolioApi(studentId) {
-  const response = await fetch(`${API_BASE_URL}/api/student/${studentId}/portfolio`, {
+  const response = await fetch(serviceUrl(`/api/student/${studentId}/portfolio`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -698,7 +769,7 @@ export async function getStudentPortfolioApi(studentId) {
 }
 
 export async function saveStudentPortfolioApi(studentId, payload) {
-  const response = await fetch(`${API_BASE_URL}/api/student/${studentId}/portfolio`, {
+  const response = await fetch(serviceUrl(`/api/student/${studentId}/portfolio`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -711,7 +782,7 @@ export async function saveStudentPortfolioApi(studentId, payload) {
  * Razorpay Payment Gateway APIs
  */
 export async function createRazorpayOrderApi({ studentId, amount = 499 }) {
-  const response = await fetch(`${API_BASE_URL}/api/payment/razorpay/create-order`, {
+  const response = await fetch(serviceUrl(`/api/payment/razorpay/create-order`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -721,7 +792,7 @@ export async function createRazorpayOrderApi({ studentId, amount = 499 }) {
 }
 
 export async function verifyRazorpayPaymentApi({ studentId, razorpayOrderId, razorpayPaymentId, razorpaySignature }) {
-  const response = await fetch(`${API_BASE_URL}/api/payment/razorpay/verify`, {
+  const response = await fetch(serviceUrl(`/api/payment/razorpay/verify`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -759,7 +830,7 @@ export function loadRazorpayScript() {
 
 // Admin Test Operations
 export async function getAdminOlympiadTestsApi() {
-  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests`, {
+  const response = await fetch(serviceUrl(`/api/admin/olympiad-tests`), {
     method: 'GET',
     headers: getAuthHeaders({}, true),
     credentials: 'include'
@@ -768,7 +839,7 @@ export async function getAdminOlympiadTestsApi() {
 }
 
 export async function createOlympiadTestApi(payload) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests`, {
+  const response = await fetch(serviceUrl(`/api/admin/olympiad-tests`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
     credentials: 'include',
@@ -778,7 +849,7 @@ export async function createOlympiadTestApi(payload) {
 }
 
 export async function getOlympiadTestByIdApi(testId) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/${testId}`, {
+  const response = await fetch(serviceUrl(`/api/admin/olympiad-tests/${testId}`), {
     method: 'GET',
     headers: getAuthHeaders({}, true),
     credentials: 'include'
@@ -787,7 +858,7 @@ export async function getOlympiadTestByIdApi(testId) {
 }
 
 export async function updateOlympiadTestApi(testId, payload) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/${testId}`, {
+  const response = await fetch(serviceUrl(`/api/admin/olympiad-tests/${testId}`), {
     method: 'PUT',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
     credentials: 'include',
@@ -797,7 +868,7 @@ export async function updateOlympiadTestApi(testId, payload) {
 }
 
 export async function deleteOlympiadTestApi(testId) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/${testId}`, {
+  const response = await fetch(serviceUrl(`/api/admin/olympiad-tests/${testId}`), {
     method: 'DELETE',
     headers: getAuthHeaders({}, true),
     credentials: 'include'
@@ -806,7 +877,7 @@ export async function deleteOlympiadTestApi(testId) {
 }
 
 export async function uploadOlympiadQuestionsApi(testId, questions) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/${testId}/questions`, {
+  const response = await fetch(serviceUrl(`/api/admin/olympiad-tests/${testId}/questions`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
     credentials: 'include',
@@ -816,7 +887,7 @@ export async function uploadOlympiadQuestionsApi(testId, questions) {
 }
 
 export async function getOlympiadTestStudentsApi(testId) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/${testId}/students`, {
+  const response = await fetch(serviceUrl(`/api/admin/olympiad-tests/${testId}/students`), {
     method: 'GET',
     headers: getAuthHeaders({}, true),
     credentials: 'include'
@@ -825,7 +896,7 @@ export async function getOlympiadTestStudentsApi(testId) {
 }
 
 export async function allocateOlympiadStudentsApi(testId, students) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/${testId}/allocate`, {
+  const response = await fetch(serviceUrl(`/api/admin/olympiad-tests/${testId}/allocate`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
     credentials: 'include',
@@ -835,7 +906,7 @@ export async function allocateOlympiadStudentsApi(testId, students) {
 }
 
 export async function editStudentTimeApi(allocationId, payload) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/student/${allocationId}/time`, {
+  const response = await fetch(serviceUrl(`/api/admin/olympiad-tests/student/${allocationId}/time`), {
     method: 'PATCH',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
     credentials: 'include',
@@ -845,7 +916,7 @@ export async function editStudentTimeApi(allocationId, payload) {
 }
 
 export async function resumeStudentTestApi(allocationId, payload) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/student/${allocationId}/resume`, {
+  const response = await fetch(serviceUrl(`/api/admin/olympiad-tests/student/${allocationId}/resume`), {
     method: 'PATCH',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
     credentials: 'include',
@@ -855,7 +926,7 @@ export async function resumeStudentTestApi(allocationId, payload) {
 }
 
 export async function resetStudentTestApi(allocationId, payload = {}) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/student/${allocationId}/reset`, {
+  const response = await fetch(serviceUrl(`/api/admin/olympiad-tests/student/${allocationId}/reset`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
     credentials: 'include',
@@ -867,7 +938,7 @@ export async function resetStudentTestApi(allocationId, payload = {}) {
 // Student Exam Portal Operations
 export async function verifyExamAccessApi(accessCode) {
   const codeParam = encodeURIComponent(accessCode || '');
-  const response = await fetch(`${API_BASE_URL}/api/olympiad-exam/verify?accessCode=${codeParam}`, {
+  const response = await fetch(serviceUrl(`/api/olympiad-exam/verify?accessCode=${codeParam}`), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -880,7 +951,7 @@ export async function verifyExamAccessApi(accessCode) {
 }
 
 export async function startExamSessionApi({ accessCode, screenShareActive = true }) {
-  const response = await fetch(`${API_BASE_URL}/api/olympiad-exam/start`, {
+  const response = await fetch(serviceUrl(`/api/olympiad-exam/start`), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -893,7 +964,7 @@ export async function startExamSessionApi({ accessCode, screenShareActive = true
 }
 
 export async function sendExamHeartbeatApi({ accessCode, timeRemaining, currentQuestion, answers, screenShareActive, screenSnapshot, blocked, blockedReason, violations = [] }) {
-  const response = await fetch(`${API_BASE_URL}/api/olympiad-exam/heartbeat`, {
+  const response = await fetch(serviceUrl(`/api/olympiad-exam/heartbeat`), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -911,14 +982,14 @@ export async function interruptExamSessionApi({ accessCode, timeRemaining, curre
   if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
     try {
       const blob = new Blob([payload], { type: 'application/json' });
-      const sent = navigator.sendBeacon(`${API_BASE_URL}/api/olympiad-exam/interrupt`, blob);
+      const sent = navigator.sendBeacon(serviceUrl(`/api/olympiad-exam/interrupt`), blob);
       if (sent) return { success: true };
     } catch {
       // Fallback to fetch
     }
   }
 
-  const response = await fetch(`${API_BASE_URL}/api/olympiad-exam/interrupt`, {
+  const response = await fetch(serviceUrl(`/api/olympiad-exam/interrupt`), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -932,7 +1003,7 @@ export async function interruptExamSessionApi({ accessCode, timeRemaining, curre
 }
 
 export async function blockExamSessionApi({ accessCode, reason, details }) {
-  const response = await fetch(`${API_BASE_URL}/api/olympiad-exam/block`, {
+  const response = await fetch(serviceUrl(`/api/olympiad-exam/block`), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -945,7 +1016,7 @@ export async function blockExamSessionApi({ accessCode, reason, details }) {
 }
 
 export async function saveExamAnswerApi({ accessCode, questionNumber, selectedOption, timeRemaining }) {
-  const response = await fetch(`${API_BASE_URL}/api/olympiad-exam/save-answer`, {
+  const response = await fetch(serviceUrl(`/api/olympiad-exam/save-answer`), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -958,7 +1029,7 @@ export async function saveExamAnswerApi({ accessCode, questionNumber, selectedOp
 }
 
 export async function logProctorEventApi({ accessCode, event }) {
-  const response = await fetch(`${API_BASE_URL}/api/olympiad-exam/log-event`, {
+  const response = await fetch(serviceUrl(`/api/olympiad-exam/log-event`), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -971,7 +1042,7 @@ export async function logProctorEventApi({ accessCode, event }) {
 }
 
 export async function submitExamApi({ accessCode, answers }) {
-  const response = await fetch(`${API_BASE_URL}/api/olympiad-exam/submit`, {
+  const response = await fetch(serviceUrl(`/api/olympiad-exam/submit`), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -988,7 +1059,7 @@ export async function submitExamApi({ accessCode, answers }) {
  */
 export async function getExamResultApi(accessCode) {
   const codeParam = encodeURIComponent(accessCode || '');
-  const response = await fetch(`${API_BASE_URL}/api/olympiad-exam/result?accessCode=${codeParam}`, {
+  const response = await fetch(serviceUrl(`/api/olympiad-exam/result?accessCode=${codeParam}`), {
     method: 'GET',
     headers: {
       'Content-Type': 'application/json',
@@ -1003,7 +1074,7 @@ export async function getExamResultApi(accessCode) {
  * Admin: Upload certificate background template image for a test (base64 or URL)
  */
 export async function uploadCertTemplateApi(testId, certificateTemplate) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/cert-template`, {
+  const response = await fetch(serviceUrl(`/api/admin/olympiad-tests/cert-template`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
     credentials: 'include',
@@ -1016,7 +1087,7 @@ export async function uploadCertTemplateApi(testId, certificateTemplate) {
  * Admin: Issue or revoke a specific student's certificate
  */
 export async function issueCertificateApi(allocationId, certificateIssued) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/student/${allocationId}/certificate`, {
+  const response = await fetch(serviceUrl(`/api/admin/olympiad-tests/student/${allocationId}/certificate`), {
     method: 'PATCH',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
     credentials: 'include',
@@ -1029,7 +1100,7 @@ export async function issueCertificateApi(allocationId, certificateIssued) {
  * Public Olympiad Tests listing for open registration.
  */
 export async function getPublicOlympiadTestsApi() {
-  const response = await fetch(`${API_BASE_URL}/api/public/olympiad-tests`, {
+  const response = await fetch(serviceUrl(`/api/public/olympiad-tests`), {
     method: 'GET',
     headers: {
       'Content-Type': 'application/json',
@@ -1044,7 +1115,7 @@ export async function getPublicOlympiadTestsApi() {
  * Direct Student Olympiad Registration.
  */
 export async function registerStudentDirectOlympiadApi(payload) {
-  const response = await fetch(`${API_BASE_URL}/api/student/olympiad/register`, {
+  const response = await fetch(serviceUrl(`/api/student/olympiad/register`), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -1060,7 +1131,7 @@ export async function registerStudentDirectOlympiadApi(payload) {
  * Admin: Get Olympiad Question Reminders before exam start date.
  */
 export async function getOlympiadQuestionRemindersApi() {
-  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/reminders`, {
+  const response = await fetch(serviceUrl(`/api/admin/olympiad-tests/reminders`), {
     method: 'GET',
     headers: getAuthHeaders({}, true),
     credentials: 'include'
@@ -1072,7 +1143,7 @@ export async function getOlympiadQuestionRemindersApi() {
  * Admin: Batch evaluate submissions in chunks of 100 students within 3 days of schedule date.
  */
 export async function batchEvaluateOlympiadSubmissionsApi(testId, { batchSize = 100 } = {}) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/${encodeURIComponent(testId)}/batch-evaluate`, {
+  const response = await fetch(serviceUrl(`/api/admin/olympiad-tests/${encodeURIComponent(testId)}/batch-evaluate`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
     credentials: 'include',
@@ -1085,7 +1156,7 @@ export async function batchEvaluateOlympiadSubmissionsApi(testId, { batchSize = 
  * Admin: Generate certificates from template within 2 days after evaluation.
  */
 export async function generateCertificatesForTestApi(testId) {
-  const response = await fetch(`${API_BASE_URL}/api/admin/olympiad-tests/${encodeURIComponent(testId)}/generate-certificates`, {
+  const response = await fetch(serviceUrl(`/api/admin/olympiad-tests/${encodeURIComponent(testId)}/generate-certificates`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
     credentials: 'include',
@@ -1100,7 +1171,7 @@ export async function generateCertificatesForTestApi(testId) {
 export async function getSchoolCertificatesApi(schoolId = '') {
   const effectiveSchoolId = schoolId || sessionStorage.getItem('technik_school_id') || '';
   const query = effectiveSchoolId ? `?schoolId=${encodeURIComponent(effectiveSchoolId)}` : '';
-  const response = await fetch(`${API_BASE_URL}/api/school/certificates${query}`, {
+  const response = await fetch(serviceUrl(`/api/school/certificates${query}`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -1115,7 +1186,7 @@ export async function getStudentCertificateApi({ studentId = '', testId = '' } =
   const params = new URLSearchParams();
   if (studentId) params.append('studentId', studentId);
   if (testId) params.append('testId', testId);
-  const response = await fetch(`${API_BASE_URL}/api/student/olympiad/certificate?${params.toString()}`, {
+  const response = await fetch(serviceUrl(`/api/student/olympiad/certificate?${params.toString()}`), {
     method: 'GET',
     credentials: 'include'
   });
@@ -1135,7 +1206,7 @@ export async function getStudentCertificateApi({ studentId = '', testId = '' } =
 export async function createAcademicAssessmentApi(formData) {
   const headers = getAuthHeaders({}, false);
   delete headers['Content-Type']; // Let browser set multipart boundary
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-assessment/create`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-assessment/create`), {
     method: 'POST',
     headers,
     credentials: 'include',
@@ -1149,7 +1220,7 @@ export async function createAcademicAssessmentApi(formData) {
  */
 export async function getAcademicAssessmentsApi(schoolId = '') {
   const query = schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : '';
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-assessment${query}`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-assessment${query}`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -1161,7 +1232,7 @@ export async function getAcademicAssessmentsApi(schoolId = '') {
  * Fetches full details and extracted sessions/questions for a specific assessment.
  */
 export async function getAcademicAssessmentByIdApi(assessmentId) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-assessment/${assessmentId}`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-assessment/${assessmentId}`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -1174,7 +1245,7 @@ export async function getAcademicAssessmentByIdApi(assessmentId) {
  */
 export async function getAssessmentStudentsApi(assessmentId, status = 'All') {
   const query = status && status !== 'All' ? `?status=${encodeURIComponent(status)}` : '';
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-assessment/${assessmentId}/students${query}`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-assessment/${assessmentId}/students${query}`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -1186,7 +1257,7 @@ export async function getAssessmentStudentsApi(assessmentId, status = 'All') {
  * Saves evaluated answer marks for each question in the student's answer sheet grid.
  */
 export async function evaluateStudentAssessmentApi(assessmentId, { studentId, gridData, evaluatorNotes = '' }) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-assessment/${assessmentId}/evaluate`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-assessment/${assessmentId}/evaluate`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -1203,7 +1274,7 @@ export async function evaluateStudentAssessmentApi(assessmentId, { studentId, gr
  * Promotes a student for this assessment (and optionally advances their grade).
  */
 export async function promoteStudentAssessmentApi(assessmentId, { studentId, promoteNextGrade = false, nextGrade = '', remarks = '' }) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-assessment/${assessmentId}/promote`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-assessment/${assessmentId}/promote`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -1221,7 +1292,7 @@ export async function promoteStudentAssessmentApi(assessmentId, { studentId, pro
  * Debars a student from this assessment with an official debar reason.
  */
 export async function debarStudentAssessmentApi(assessmentId, { studentId, debarReason }) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-assessment/${assessmentId}/debar`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-assessment/${assessmentId}/debar`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -1237,7 +1308,7 @@ export async function debarStudentAssessmentApi(assessmentId, { studentId, debar
  * Batch promotes or debars multiple selected students.
  */
 export async function batchActionAssessmentApi(assessmentId, { studentIds, action, debarReason = '', nextGrade = '' }) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-assessment/${assessmentId}/batch`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-assessment/${assessmentId}/batch`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -1255,7 +1326,7 @@ export async function batchActionAssessmentApi(assessmentId, { studentIds, actio
  * Deletes an academic assessment.
  */
 export async function deleteAcademicAssessmentApi(assessmentId) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-assessment/${assessmentId}`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-assessment/${assessmentId}`), {
     method: 'DELETE',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -1268,7 +1339,7 @@ export async function deleteAcademicAssessmentApi(assessmentId) {
 // ============================================================================
 
 export async function getAcademicIntelStructureApi() {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/structure`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/structure`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -1277,7 +1348,7 @@ export async function getAcademicIntelStructureApi() {
 }
 
 export async function createAcademicYearApi(payload) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/years`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/years`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -1287,7 +1358,7 @@ export async function createAcademicYearApi(payload) {
 }
 
 export async function createSchoolClassApi(payload) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/classes`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/classes`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -1297,7 +1368,7 @@ export async function createSchoolClassApi(payload) {
 }
 
 export async function createSchoolTeacherApi(payload) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/teachers`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/teachers`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -1307,7 +1378,7 @@ export async function createSchoolTeacherApi(payload) {
 }
 
 export async function listIntelExaminationsApi() {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/examinations`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -1316,7 +1387,7 @@ export async function listIntelExaminationsApi() {
 }
 
 export async function createIntelExaminationApi(formData) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/examinations`), {
     method: 'POST',
     headers: getAuthHeaders(),
     credentials: 'include',
@@ -1326,7 +1397,7 @@ export async function createIntelExaminationApi(formData) {
 }
 
 export async function getIntelExaminationDetailApi(examId) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/examinations/${examId}`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -1335,7 +1406,7 @@ export async function getIntelExaminationDetailApi(examId) {
 }
 
 export async function verifyIntelExaminationApi(examId, payload) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/verify`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/examinations/${examId}/verify`), {
     method: 'PUT',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -1347,7 +1418,7 @@ export async function verifyIntelExaminationApi(examId, payload) {
 export async function mapExaminationTopicsApi(examId, syllabusFile = null) {
   const fd = new FormData();
   if (syllabusFile) fd.append('syllabus', syllabusFile);
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/map-topics`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/examinations/${examId}/map-topics`), {
     method: 'POST',
     headers: getAuthHeaders(),
     credentials: 'include',
@@ -1357,7 +1428,7 @@ export async function mapExaminationTopicsApi(examId, syllabusFile = null) {
 }
 
 export async function verifyQuestionTopicMappingsApi(examId, mappings) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/mappings`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/examinations/${examId}/mappings`), {
     method: 'PUT',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -1367,7 +1438,7 @@ export async function verifyQuestionTopicMappingsApi(examId, mappings) {
 }
 
 export async function generateStudentGridSheetsApi(examId, payload) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/grids/generate`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/examinations/${examId}/grids/generate`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -1377,7 +1448,7 @@ export async function generateStudentGridSheetsApi(examId, payload) {
 }
 
 export async function listExamGridSheetsApi(examId) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/grids`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/examinations/${examId}/grids`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -1386,7 +1457,7 @@ export async function listExamGridSheetsApi(examId) {
 }
 
 export async function downloadGridArtifactApi(gridId, format = 'pdf', filename = '') {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/grids/${gridId}/download?format=${encodeURIComponent(format)}`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/grids/${gridId}/download?format=${encodeURIComponent(format)}`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -1404,7 +1475,7 @@ export async function downloadGridArtifactApi(gridId, format = 'pdf', filename =
 }
 
 export async function downloadBulkGridsZipApi(examId, format = 'pdf') {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/grids/bulk-zip?format=${encodeURIComponent(format)}`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/examinations/${examId}/grids/bulk-zip?format=${encodeURIComponent(format)}`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -1422,7 +1493,7 @@ export async function downloadBulkGridsZipApi(examId, format = 'pdf') {
 }
 
 export async function bulkUploadEvaluationsApi(examId, formData) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/uploads/bulk`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/examinations/${examId}/uploads/bulk`), {
     method: 'POST',
     headers: getAuthHeaders(),
     credentials: 'include',
@@ -1432,7 +1503,7 @@ export async function bulkUploadEvaluationsApi(examId, formData) {
 }
 
 export async function listExamEvaluationsApi(examId) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/evaluations`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/examinations/${examId}/evaluations`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -1441,7 +1512,7 @@ export async function listExamEvaluationsApi(examId) {
 }
 
 export async function manualCorrectEvaluationApi(evalId, payload) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/evaluations/${evalId}/correct`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/evaluations/${evalId}/correct`), {
     method: 'PUT',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include',
@@ -1451,7 +1522,7 @@ export async function manualCorrectEvaluationApi(evalId, payload) {
 }
 
 export async function startAnalysisBatchApi(examId) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/analyze`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/examinations/${examId}/analyze`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include'
@@ -1460,7 +1531,7 @@ export async function startAnalysisBatchApi(examId) {
 }
 
 export async function getBatchStatusApi(batchId) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/batches/${batchId}`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/batches/${batchId}`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -1469,7 +1540,7 @@ export async function getBatchStatusApi(batchId) {
 }
 
 export async function controlBatchApi(batchId, action) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/batches/${batchId}/${action}`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/batches/${batchId}/${action}`), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     credentials: 'include'
@@ -1478,7 +1549,7 @@ export async function controlBatchApi(batchId, action) {
 }
 
 export async function getStudentAnalysisReportApi(examId, studentUuid) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/reports/student/${studentUuid}`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/examinations/${examId}/reports/student/${studentUuid}`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -1487,7 +1558,7 @@ export async function getStudentAnalysisReportApi(examId, studentUuid) {
 }
 
 export async function getTeacherAnalysisReportApi(examId) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/reports/teacher`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/examinations/${examId}/reports/teacher`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -1496,7 +1567,7 @@ export async function getTeacherAnalysisReportApi(examId) {
 }
 
 export async function getPrincipalAnalysisReportApi(examId) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/reports/principal`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/examinations/${examId}/reports/principal`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -1505,7 +1576,7 @@ export async function getPrincipalAnalysisReportApi(examId) {
 }
 
 export async function getClassAnalysisReportApi(examId) {
-  const response = await fetch(`${API_BASE_URL}/api/school/academic-intel/examinations/${examId}/reports/class`, {
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/examinations/${examId}/reports/class`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
@@ -1514,11 +1585,206 @@ export async function getClassAnalysisReportApi(examId) {
 }
 
 export async function getStudentAcademicReportsApi() {
-  const response = await fetch(`${API_BASE_URL}/api/student/academic-reports`, {
+  const response = await fetch(serviceUrl(`/api/student/academic-reports`), {
     method: 'GET',
     headers: getAuthHeaders(),
     credentials: 'include'
   });
   return parseJsonOrThrow(response);
 }
+
+// ============================================================================
+// ADMIN STUDY MATERIALS UPLOAD & SCHOOL SECURE PDF READER APIs
+// ============================================================================
+
+export async function uploadAdminStudyMaterialApi(formData) {
+  const response = await fetch(serviceUrl(`/api/admin/study-materials`), {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    credentials: 'include',
+    body: formData
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function getAdminStudyMaterialsApi({ className = '', subjectName = '', status = '', search = '' } = {}) {
+  const params = new URLSearchParams();
+  if (className && className !== 'All') params.append('class_name', className);
+  if (subjectName && subjectName !== 'All') params.append('subject_name', subjectName);
+  if (status && status !== 'All') params.append('status', status);
+  if (search) params.append('search', search);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const response = await fetch(serviceUrl(`/api/admin/study-materials${qs}`), {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function updateAdminStudyMaterialApi(id, payload) {
+  const response = await fetch(serviceUrl(`/api/admin/study-materials/${id}`), {
+    method: 'PUT',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function deleteAdminStudyMaterialApi(id) {
+  const response = await fetch(serviceUrl(`/api/admin/study-materials/${id}`), {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function getSchoolStudyMaterialsApi({ className = '', subjectName = '', search = '' } = {}) {
+  const params = new URLSearchParams();
+  if (className && className !== 'All') params.append('class_name', className);
+  if (subjectName && subjectName !== 'All') params.append('subject_name', subjectName);
+  if (search) params.append('search', search);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const response = await fetch(serviceUrl(`/api/school/study-materials${qs}`), {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function fetchProtectedStudyMaterialBytesApi(id, options = {}) {
+  const { signal, onProgress } = options || {};
+  const response = await fetch(serviceUrl(`/api/school/study-materials/${id}/stream`), {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include',
+    cache: 'no-store',
+    signal
+  });
+  if (!response.ok) {
+    let errMsg = 'Failed to stream protected PDF material';
+    try {
+      const data = await response.json();
+      if (data?.error) errMsg = data.error;
+    } catch {
+      // ignore non-json
+    }
+    throw new Error(errMsg);
+  }
+  const watermarkHeader = response.headers.get('X-Technik-Watermark') || 'TECHNIK';
+  const totalBytes = Number(response.headers.get('Content-Length') || 0);
+
+  if (response.body?.getReader && typeof onProgress === 'function') {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let loaded = 0;
+    let lastEmit = 0;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        loaded += value.byteLength;
+        const now = performance.now();
+        if (now - lastEmit >= 60 || (totalBytes > 0 && loaded >= totalBytes)) {
+          lastEmit = now;
+          const percent = totalBytes > 0 ? Math.min(100, Math.round((loaded / totalBytes) * 100)) : null;
+          onProgress({ loaded, total: totalBytes, percent });
+        }
+      }
+    }
+
+    const merged = new Uint8Array(loaded);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    onProgress({ loaded, total: totalBytes || loaded, percent: 100 });
+    return { buffer: merged, watermarkHeader };
+  }
+
+  const buffer = await response.arrayBuffer();
+  if (typeof onProgress === 'function') {
+    onProgress({ loaded: buffer.byteLength, total: buffer.byteLength, percent: 100 });
+  }
+  return { buffer, watermarkHeader };
+}
+
+export async function logStudyMaterialSecurityEventApi(id, event, details = '') {
+  try {
+    await fetch(serviceUrl(`/api/school/study-materials/${id}/security-event`), {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify({ event, details })
+    });
+  } catch {
+    // non-blocking telemetry
+  }
+}
+
+// ============================================================================
+// QUESTION BANK & 4-TIER DIFFICULTY CLASSIFIER APIs (question-paper-service)
+// ============================================================================
+
+export async function classifyQuestionsIntoBankApi(payload) {
+  const response = await fetch(serviceUrl('/api/school/question-bank/classify'), {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function listQuestionBankApi({ subject = '', className = '', difficulty = '', status = '', search = '' } = {}) {
+  const params = new URLSearchParams();
+  if (subject && subject !== 'All') params.append('subject', subject);
+  if (className && className !== 'All') params.append('class_name', className);
+  if (difficulty && difficulty !== 'All') params.append('difficulty', difficulty);
+  if (status && status !== 'All') params.append('status', status);
+  if (search) params.append('search', search);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const response = await fetch(serviceUrl(`/api/school/question-bank${qs}`), {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function createQuestionBankItemApi(payload) {
+  const response = await fetch(serviceUrl('/api/school/question-bank'), {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function updateQuestionBankOverrideApi(id, payload) {
+  const response = await fetch(serviceUrl(`/api/school/question-bank/${id}`), {
+    method: 'PUT',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+export async function deleteQuestionBankItemApi(id) {
+  const response = await fetch(serviceUrl(`/api/school/question-bank/${id}`), {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
 
