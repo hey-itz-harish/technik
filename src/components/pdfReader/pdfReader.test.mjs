@@ -14,7 +14,10 @@ import {
   upsertRecentFile,
   updateRecentFilePage,
   readThemePref,
-  writeThemePref
+  writeThemePref,
+  paintPdfWatermark,
+  INITIAL_DETERRENCE_STATE,
+  reduceDeterrenceState
 } from './pdfReaderUtils.js';
 
 function createMemoryStorage() {
@@ -104,20 +107,77 @@ test('recent files and theme preferences store metadata only (never file bytes)'
   assert.equal(items[0].lastPage, 9);
 });
 
-test('exclusion & security checks: no print UI, no download attributes, window.print neutralized, shortcuts blocked', () => {
-  const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const modalSrc = fs.readFileSync(path.join(__dirname, '..', 'SecurePdfReaderModal.jsx'), 'utf8');
-  const dialogsSrc = fs.readFileSync(path.join(__dirname, 'ReaderDialogs.jsx'), 'utf8');
-  const combined = modalSrc + '\n' + dialogsSrc;
+test('paintPdfWatermark burns repeated viewerLabel diagonally onto canvas pixels', () => {
+  const fillCalls = [];
+  const ctx = {
+    font: '',
+    fillStyle: '',
+    textAlign: '',
+    saved: 0,
+    restored: 0,
+    save() { this.saved += 1; },
+    translate() {},
+    rotate() {},
+    fillText(text, x, y) { fillCalls.push({ text, x, y }); },
+    restore() { this.restored += 1; }
+  };
 
-  // Must not contain download anchors or print/download buttons
-  assert.equal(/\bdownload\s*=/.test(combined), false, 'Found disallowed download attribute');
+  paintPdfWatermark(ctx, 800, 1000, 'principal@school.edu.in', '12:00:00');
+  assert.equal(ctx.saved, 1);
+  assert.equal(ctx.restored, 1);
+  const labelDraws = fillCalls.filter((c) => c.text === 'principal@school.edu.in');
+  const stampDraws = fillCalls.filter((c) => c.text === '12:00:00');
+  assert.ok(labelDraws.length > 4, 'Expected repeating tiled watermark calls');
+  assert.equal(stampDraws.length, labelDraws.length);
+});
+
+test('deterrence state machine: window blur obscures, focus clears, keyup does not clear, PrintScreen obscures', () => {
+  let state = INITIAL_DETERRENCE_STATE;
+  assert.equal(state.obscured, false);
+
+  state = reduceDeterrenceState(state, { type: 'WINDOW_BLUR' });
+  assert.equal(state.obscured, true);
+  assert.match(state.reason, /Return to this window/);
+
+  // A generic keyup must never clear the obscured state
+  state = reduceDeterrenceState(state, { type: 'KEYUP_NON_RELEASE' });
+  assert.equal(state.obscured, true);
+
+  state = reduceDeterrenceState(state, { type: 'WINDOW_FOCUS' });
+  assert.equal(state.obscured, false);
+  assert.equal(state.reason, '');
+
+  state = reduceDeterrenceState(state, { type: 'PRINTSCREEN_DOWN' });
+  assert.equal(state.obscured, true);
+
+  state = reduceDeterrenceState(state, { type: 'PRINTSCREEN_RELEASE_EXPIRE' });
+  assert.equal(state.obscured, false);
+});
+
+test('exclusion & security checks: canvas-only rendering, no print/download UI, capture deterrence & alert overlay', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const viewerSrc = fs.readFileSync(path.join(__dirname, '..', 'SecurePdfViewer.jsx'), 'utf8');
+  const canvasSrc = fs.readFileSync(path.join(__dirname, 'PdfPageCanvas.jsx'), 'utf8');
+  const dialogsSrc = fs.readFileSync(path.join(__dirname, 'ReaderDialogs.jsx'), 'utf8');
+  const combined = viewerSrc + '\n' + canvasSrc + '\n' + dialogsSrc;
+  const codeOnly = combined
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '');
+
+  // Must not contain download anchors, text/annotation layers, or print/download buttons
+  assert.equal(/\bdownload\s*=/.test(codeOnly), false, 'Found disallowed download attribute');
+  assert.equal(/TextLayer|AnnotationLayer|renderTextLayer|pdf_viewer\.css/.test(codeOnly), false, 'Found disallowed PDF text/annotation layer');
   assert.equal(/title\s*=\s*["']Print/i.test(combined), false, 'Found disallowed Print button');
   assert.equal(/title\s*=\s*["']Download/i.test(combined), false, 'Found disallowed Download button');
-  assert.equal(/window\.print\s*=\s*\(\)\s*=>\s*\{\}/.test(modalSrc), true, 'Missing window.print no-op override');
-  assert.equal(/getDisplayMedia/.test(modalSrc), true, 'Missing getDisplayMedia screen-capture wrapper');
-  assert.equal(/PrintScreen/.test(modalSrc), true, 'Missing PrintScreen deterrent handler');
+  assert.equal(/window\.print\s*=\s*\(\)\s*=>\s*\{\}/.test(viewerSrc), true, 'Missing window.print no-op override');
+  assert.equal(/getDisplayMedia/.test(viewerSrc), true, 'Missing getDisplayMedia screen-capture wrapper');
+  assert.equal(/PrintScreen/.test(viewerSrc), true, 'Missing PrintScreen deterrent handler');
+  assert.equal(/clipboard\??\.writeText/.test(viewerSrc), true, 'Missing clipboard writeText deterrent');
+  assert.equal(/blur\(40px\)/.test(viewerSrc), true, 'Missing 40px blur when obscured');
+  assert.equal(/role="alert"/.test(viewerSrc), true, 'Missing screen-reader role="alert" on overlay');
+  assert.equal(/@media print/.test(viewerSrc) && /\.secure-pdf-viewer/.test(viewerSrc), true, 'Missing @media print hide rule');
+  assert.equal(/pdf\.worker\.min\.mjs/.test(viewerSrc), true, 'Missing pdf.worker.min.mjs worker URL');
+  assert.equal(/IntersectionObserver/.test(canvasSrc), true, 'Missing IntersectionObserver lazy page render');
   assert.equal(/OpenSourceDialog|FolderOpen|Open PDF/.test(combined), false, 'Open PDF / Recent Files UI must not exist');
-  assert.equal(/handleCloseReader\(\)/.test(modalSrc), true, 'Escape should trigger handleCloseReader');
   assert.equal(/eval\s*\(|new\s+Function/.test(combined), false, 'Must not use eval or new Function');
 });

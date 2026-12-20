@@ -169,3 +169,97 @@ export function updateRecentFilePage(storage, key, pageNum) {
   }
   return next;
 }
+
+/**
+ * Draws a repeating diagonal forensic watermark directly onto rendered canvas pixels
+ * using the viewer's real identifier (email/ID) so cropped captures remain traceable.
+ */
+export function paintPdfWatermark(ctx, width, height, viewerLabel, liveStamp = '') {
+  if (!ctx || width <= 0 || height <= 0) return;
+  const label = String(viewerLabel || 'Authorized Viewer').trim();
+
+  ctx.save();
+  ctx.translate(width / 2, height / 2);
+  ctx.rotate((-32 * Math.PI) / 180);
+
+  const stepX = 320;
+  const stepY = 200;
+  const span = Math.max(width, height) * 1.35;
+
+  for (let y = -span; y <= span; y += stepY) {
+    for (let x = -span; x <= span; x += stepX) {
+      ctx.font = '700 18px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = 'rgba(79, 70, 229, 0.16)';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, x, y);
+
+      if (liveStamp) {
+        ctx.font = '600 10px monospace';
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.18)';
+        ctx.fillText(liveStamp, x, y + 16);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+export const INITIAL_DETERRENCE_STATE = {
+  windowBlurred: false,
+  documentHidden: false,
+  printScreenActive: false,
+  displayMediaBlocked: false,
+  obscured: false,
+  reason: ''
+};
+
+/**
+ * Deterministic state transitions for capture-deterrence overlays.
+ * Note: Web browsers cannot prevent OS-level capture tools; these transitions
+ * harden deterrence (blur on focus loss / visibility hidden / PrintScreen + 2s hold).
+ */
+export function reduceDeterrenceState(prev, action) {
+  const next = { ...prev };
+  switch (action?.type) {
+    case 'WINDOW_BLUR':
+      next.windowBlurred = true;
+      break;
+    case 'WINDOW_FOCUS':
+      next.windowBlurred = false;
+      break;
+    case 'VISIBILITY_CHANGE':
+      next.documentHidden = Boolean(action.hidden);
+      break;
+    case 'PRINTSCREEN_DOWN':
+      next.printScreenActive = true;
+      break;
+    case 'PRINTSCREEN_RELEASE_EXPIRE':
+      next.printScreenActive = false;
+      break;
+    case 'GET_DISPLAY_MEDIA_BLOCKED':
+      next.displayMediaBlocked = true;
+      break;
+    case 'CLEAR_DISPLAY_MEDIA_BLOCK':
+      next.displayMediaBlocked = false;
+      break;
+    case 'KEYUP_NON_RELEASE':
+      // Intentionally does NOT clear obscured state on generic keyup
+      return prev;
+    default:
+      return prev;
+  }
+
+  next.obscured = Boolean(
+    next.windowBlurred || next.documentHidden || next.printScreenActive || next.displayMediaBlocked
+  );
+
+  if (next.displayMediaBlocked) {
+    next.reason = 'Screen capture request blocked. Content hidden.';
+  } else if (next.printScreenActive) {
+    next.reason = 'Capture shortcut detected. Content hidden for protection.';
+  } else if (next.windowBlurred || next.documentHidden) {
+    next.reason = 'Content hidden. Return to this window to continue reading.';
+  } else {
+    next.reason = '';
+  }
+  return next;
+}

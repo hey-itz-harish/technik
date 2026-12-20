@@ -2967,7 +2967,7 @@ export default function TechnikPortal() {
 
           {/* TAB CONTENT 6: STUDY MATERIALS UPLOAD & CATALOG */}
           {activeTab === 'study-materials' && (
-            <AdminStudyMaterialsManager />
+            <AdminStudyMaterialsManager adminEmail={loginEmail} />
           )}
 
         </main>

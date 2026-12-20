@@ -101,10 +101,11 @@ export function DocumentPropertiesDialog({ propsData, onClose, isLight }) {
 
 export function ShortcutsHelpDialog({ onClose, isLight }) {
   const shortcuts = [
-    ['Arrow Up / Arrow Left', 'Previous page'],
-    ['Arrow Down / Arrow Right', 'Next page'],
-    ['Escape', 'Close protected reader & exit fullscreen'],
-    ['All other keyboard shortcuts', 'Blocked in protected mode']
+    ['Arrow Up / PageUp', 'Previous page'],
+    ['Arrow Down / PageDown', 'Next page'],
+    ['Arrow Left / Arrow Right', 'Previous / Next page'],
+    ['Escape', 'Close protected reader'],
+    ['Print / Save / View Source', 'Disabled in protected mode']
   ];
   return (
     <DialogShell title="Keyboard Shortcuts" icon={Keyboard} onClose={onClose} isLight={isLight}>

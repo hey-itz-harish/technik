@@ -1,135 +1,58 @@
-import React, { useEffect, useRef } from 'react';
-import * as pdfjsLib from 'pdfjs-dist';
-
-const watermarkTileCache = new Map();
-
-function getWatermarkTile(watermarkText, subLine) {
-  const key = `${watermarkText || 'Protected Document'}::${subLine || ''}`;
-  if (watermarkTileCache.has(key)) {
-    return watermarkTileCache.get(key);
-  }
-  const tile = document.createElement('canvas');
-  tile.width = 330;
-  tile.height = 210;
-  const tctx = tile.getContext('2d');
-  if (tctx) {
-    tctx.textAlign = 'center';
-    tctx.font = '800 28px system-ui, -apple-system, sans-serif';
-    tctx.fillStyle = 'rgba(99, 102, 241, 0.14)';
-    tctx.fillText(watermarkText || 'Protected Document', 165, 102);
-
-    if (subLine) {
-      tctx.font = '600 11px monospace';
-      tctx.fillStyle = 'rgba(15, 23, 42, 0.17)';
-      tctx.fillText(subLine, 165, 120);
-    }
-  }
-  if (watermarkTileCache.size >= 4) {
-    const oldestKey = watermarkTileCache.keys().next().value;
-    watermarkTileCache.delete(oldestKey);
-  }
-  watermarkTileCache.set(key, tile);
-  return tile;
-}
+import React, { useEffect, useRef, useState } from 'react';
+import { paintPdfWatermark } from './pdfReaderUtils';
 
 /**
- * Draws a diagonal forensic watermark directly onto rendered canvas pixels via a cached
- * pattern tile so DevTools DOM removal cannot strip ownership and scrolling stays smooth.
+ * Canvas-only PDF page renderer with IntersectionObserver lazy rendering.
+ * Intentionally omits pdf.js TextLayer and AnnotationLayer so text cannot be
+ * copied or scraped from DOM nodes, and burns the viewer identity watermark directly
+ * onto rendered canvas pixels.
  */
-function paintCanvasWatermark(ctx, width, height, watermarkText, subLine) {
-  const tile = getWatermarkTile(watermarkText, subLine);
-  const pattern = ctx.createPattern(tile, 'repeat');
-  if (!pattern) return;
-
-  ctx.save();
-  ctx.translate(width / 2, height / 2);
-  ctx.rotate((-32 * Math.PI) / 180);
-  ctx.fillStyle = pattern;
-  const span = Math.max(width, height) * 1.45;
-  ctx.fillRect(-span, -span, span * 2, span * 2);
-  ctx.restore();
-}
-
-function highlightTextLayerMatches(container, query, activeOccurrenceIndex, isTargetPage) {
-  if (!container) return;
-  const q = (query || '').trim().toLowerCase();
-  const spans = container.querySelectorAll('span');
-  let pageOccurrenceCounter = 0;
-
-  spans.forEach((span) => {
-    const raw = span.dataset.rawText ?? span.textContent ?? '';
-    if (!span.dataset.rawText) {
-      span.dataset.rawText = raw;
-    }
-    if (!q) {
-      if (span.textContent !== raw) {
-        span.textContent = raw;
-      }
-      return;
-    }
-
-    const lower = raw.toLowerCase();
-    if (!lower.includes(q)) {
-      if (span.textContent !== raw) {
-        span.textContent = raw;
-      }
-      return;
-    }
-
-    // Build safe DOM nodes (no innerHTML / XSS risk)
-    const frag = document.createDocumentFragment();
-    let cursor = 0;
-    while (cursor <= lower.length - q.length) {
-      const idx = lower.indexOf(q, cursor);
-      if (idx === -1) break;
-      if (idx > cursor) {
-        frag.appendChild(document.createTextNode(raw.slice(cursor, idx)));
-      }
-      const mark = document.createElement('mark');
-      const isCurrent = isTargetPage && pageOccurrenceCounter === activeOccurrenceIndex;
-      mark.textContent = raw.slice(idx, idx + q.length);
-      mark.style.background = isCurrent ? 'rgba(249, 115, 22, 0.72)' : 'rgba(250, 204, 21, 0.55)';
-      mark.style.color = 'transparent';
-      mark.style.borderRadius = '2px';
-      mark.style.outline = isCurrent ? '2px solid #ea580c' : 'none';
-      if (isCurrent) {
-        mark.dataset.activeSearchMatch = 'true';
-      }
-      frag.appendChild(mark);
-      pageOccurrenceCounter += 1;
-      cursor = idx + Math.max(1, q.length);
-    }
-    if (cursor < raw.length) {
-      frag.appendChild(document.createTextNode(raw.slice(cursor)));
-    }
-    span.replaceChildren(frag);
-  });
-}
-
 const PdfPageCanvas = React.memo(function PdfPageCanvas({
   pdfDoc,
   pageNum,
   scale,
   rotation,
-  watermarkText,
-  watermarkSubLine,
+  viewerLabel,
   liveStamp,
-  searchQuery,
-  activeMatch,
   onPageMetrics,
   onVisiblePage,
   onPageRendered
 }) {
   const wrapperRef = useRef(null);
   const canvasRef = useRef(null);
-  const textLayerRef = useRef(null);
   const offscreenPageRef = useRef(null);
-  const watermarkRef = useRef({ watermarkText, watermarkSubLine, liveStamp });
-  watermarkRef.current = { watermarkText, watermarkSubLine, liveStamp };
+  const watermarkRef = useRef({ viewerLabel, liveStamp });
+  watermarkRef.current = { viewerLabel, liveStamp };
 
-  // Track visibility for Continuous Scroll mode
+  // Render pages 1 & 2 immediately; lazily render subsequent pages as they near viewport
+  const [shouldRender, setShouldRender] = useState(() => pageNum <= 2);
+
   useEffect(() => {
-    if (!onVisiblePage || !wrapperRef.current) return;
+    if (pageNum <= 2) {
+      setShouldRender(true);
+      return;
+    }
+    const el = wrapperRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setShouldRender(true);
+      return;
+    }
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShouldRender(true);
+          obs.disconnect();
+        }
+      },
+      { rootMargin: '360px 0px', threshold: 0.01 }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [pageNum]);
+
+  // Track active visible page in Continuous Scroll mode
+  useEffect(() => {
+    if (!onVisiblePage || !wrapperRef.current || typeof IntersectionObserver === 'undefined') return;
     const obs = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
@@ -144,12 +67,11 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
     return () => obs.disconnect();
   }, [onVisiblePage, pageNum]);
 
-  // Render PDF page bitmap + TextLayer when page/scale/rotation changes
+  // Render PDF bitmap + pixel-burned watermark onto <canvas>
   useEffect(() => {
-    if (!pdfDoc || !canvasRef.current) return;
+    if (!pdfDoc || !canvasRef.current || !shouldRender) return;
     let cancelled = false;
     let renderTask = null;
-    let textTask = null;
 
     (async () => {
       try {
@@ -172,7 +94,7 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
 
         renderTask = page.render({ canvasContext: offCtx, viewport });
         await renderTask.promise;
-        if (cancelled) return;
+        if (cancelled || !canvasRef.current) return;
 
         offscreenPageRef.current = offscreen;
 
@@ -186,31 +108,8 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.drawImage(offscreen, 0, 0);
         const wm = watermarkRef.current;
-        paintCanvasWatermark(ctx, canvas.width, canvas.height, wm.watermarkText, `${wm.watermarkSubLine} • ${wm.liveStamp}`);
+        paintPdfWatermark(ctx, canvas.width, canvas.height, wm.viewerLabel, wm.liveStamp);
         onPageRendered?.(pageNum);
-
-        // Render selectable text layer for search highlights (non-blocking after bitmap paint)
-        if (textLayerRef.current) {
-          const tlEl = textLayerRef.current;
-          tlEl.replaceChildren();
-          tlEl.style.setProperty('--total-scale-factor', String(viewport.scale));
-          tlEl.style.width = `${Math.floor(viewport.width)}px`;
-          tlEl.style.height = `${Math.floor(viewport.height)}px`;
-
-          const textContent = await page.getTextContent();
-          if (cancelled) return;
-
-          textTask = new pdfjsLib.TextLayer({
-            textContentSource: textContent,
-            container: tlEl,
-            viewport
-          });
-          await textTask.render();
-          if (!cancelled) {
-            const isTargetPage = activeMatch?.pageNum === pageNum;
-            highlightTextLayerMatches(tlEl, searchQuery, activeMatch?.occurrenceOnPage ?? -1, isTargetPage);
-          }
-        }
       } catch (err) {
         if (!cancelled && err?.name !== 'RenderingCancelledException') {
           // Handled silently on cancelled page flips
@@ -221,16 +120,17 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
     return () => {
       cancelled = true;
       if (renderTask?.cancel) renderTask.cancel();
-      if (textTask?.cancel) textTask.cancel();
     };
-  }, [pdfDoc, pageNum, scale, rotation, onPageMetrics, onPageRendered]);
+  }, [pdfDoc, pageNum, scale, rotation, shouldRender, onPageMetrics, onPageRendered]);
 
-  // Repaint live watermark timestamp onto existing canvas bitmap every few seconds without re-decoding PDF
+  // Clear offscreen cache cleanly on unmount
   useEffect(() => {
     return () => {
       offscreenPageRef.current = null;
     };
   }, []);
+
+  // Re-stamp live timestamp onto existing canvas bitmap without re-decoding PDF
   useEffect(() => {
     const canvas = canvasRef.current;
     const offscreen = offscreenPageRef.current;
@@ -240,22 +140,8 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(offscreen, 0, 0);
-    paintCanvasWatermark(ctx, canvas.width, canvas.height, watermarkText, `${watermarkSubLine} • ${liveStamp}`);
-  }, [liveStamp, watermarkText, watermarkSubLine]);
-
-  // Re-apply search highlights dynamically without re-rendering PDF
-  useEffect(() => {
-    const tlEl = textLayerRef.current;
-    if (!tlEl) return;
-    const isTargetPage = activeMatch?.pageNum === pageNum;
-    highlightTextLayerMatches(tlEl, searchQuery, activeMatch?.occurrenceOnPage ?? -1, isTargetPage);
-    if (isTargetPage) {
-      const mark = tlEl.querySelector('[data-active-search-match="true"]');
-      if (mark && mark.scrollIntoView) {
-        mark.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-      }
-    }
-  }, [searchQuery, activeMatch, pageNum]);
+    paintPdfWatermark(ctx, canvas.width, canvas.height, viewerLabel, liveStamp);
+  }, [liveStamp, viewerLabel]);
 
   return (
     <div
@@ -267,7 +153,9 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
         boxShadow: '0 20px 50px rgba(0, 0, 0, 0.35)',
         borderRadius: '6px',
         overflow: 'hidden',
-        flexShrink: 0
+        flexShrink: 0,
+        minHeight: shouldRender ? undefined : `${Math.round(792 * scale)}px`,
+        minWidth: shouldRender ? undefined : `${Math.round(612 * scale)}px`
       }}
     >
       <canvas
@@ -280,17 +168,6 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
           background: '#ffffff',
           userSelect: 'none',
           WebkitUserSelect: 'none'
-        }}
-      />
-      <div
-        ref={textLayerRef}
-        className="textLayer technik-pdf-text-layer"
-        style={{
-          position: 'absolute',
-          inset: 0,
-          userSelect: 'text',
-          WebkitUserSelect: 'text',
-          zIndex: 2
         }}
       />
     </div>

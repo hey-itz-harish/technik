@@ -2,11 +2,11 @@ import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
 import { BookOpen, Search, Eye, Lock, FileText, Loader2, RefreshCw } from 'lucide-react';
 import { getSchoolStudyMaterialsApi } from '../services/api';
 
-const loadSecurePdfReader = () => import('./SecurePdfReaderModal');
-const SecurePdfReaderModal = lazy(loadSecurePdfReader);
+const loadSecurePdfReader = () => import('./SecurePdfViewer');
+const SecurePdfViewer = lazy(loadSecurePdfReader);
 
 function prefetchSecurePdfReader() {
-  loadSecurePdfReader().then((mod) => mod?.warmPdfEngine?.()).catch(() => {});
+  loadSecurePdfReader().catch(() => {});
 }
 
 export default function SchoolStudyMaterials({ schoolProfile }) {
@@ -45,11 +45,13 @@ export default function SchoolStudyMaterials({ schoolProfile }) {
     loadMaterials();
   }, [loadMaterials]);
 
-  const viewerInfo = {
-    schoolCode: schoolProfile?.schoolCode || '',
-    schoolName: schoolProfile?.schoolName || '',
-    email: schoolProfile?.email || ''
-  };
+  const viewerLabel = [
+    schoolProfile?.schoolCode,
+    schoolProfile?.email,
+    schoolProfile?.schoolName
+  ]
+    .filter(Boolean)
+    .join(' • ') || 'Authorized School';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', color: '#e2e8f0' }}>
@@ -255,9 +257,12 @@ export default function SchoolStudyMaterials({ schoolProfile }) {
             </div>
           }
         >
-          <SecurePdfReaderModal
-            material={activeMaterial}
-            viewerInfo={viewerInfo}
+          <SecurePdfViewer
+            documentId={activeMaterial.id}
+            viewerLabel={viewerLabel}
+            title={activeMaterial.title}
+            subtitle={[activeMaterial.class_name, activeMaterial.subject_name].filter(Boolean).join(' • ')}
+            forAdmin={false}
             onClose={() => setActiveMaterial(null)}
           />
         </Suspense>

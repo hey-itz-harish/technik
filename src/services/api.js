@@ -1655,24 +1655,67 @@ export async function getSchoolStudyMaterialsApi({ className = '', subjectName =
   return parseJsonOrThrow(response);
 }
 
-export async function fetchProtectedStudyMaterialBytesApi(id, options = {}) {
-  const { signal, onProgress } = options || {};
-  const response = await fetch(serviceUrl(`/api/school/study-materials/${id}/stream`), {
-    method: 'GET',
-    headers: getAuthHeaders(),
+export function getAuthenticatedAdminIdentity() {
+  try {
+    const tok = sessionStorage.getItem('technik_admin_access_token');
+    if (!tok) return '';
+    const parts = tok.split('.');
+    if (parts.length < 2) return '';
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const jsonStr = atob(b64.padEnd(b64.length + ((4 - (b64.length % 4)) % 4), '='));
+    const payload = JSON.parse(jsonStr);
+    return payload?.email || payload?.userId || '';
+  } catch {
+    return '';
+  }
+}
+
+export async function requestDocumentViewTokenApi(id, options = {}) {
+  const { signal, forAdmin = false } = options || {};
+  const response = await fetch(serviceUrl(`/api/documents/${encodeURIComponent(id)}/view-token`), {
+    method: 'POST',
+    headers: getAuthHeaders({}, forAdmin),
     credentials: 'include',
     cache: 'no-store',
     signal
   });
+  return parseJsonOrThrow(response);
+}
+
+export async function fetchProtectedStudyMaterialBytesApi(id, options = {}) {
+  const { signal, onProgress, forAdmin = false, preFetchedToken = '' } = options || {};
+
+  let viewToken = preFetchedToken;
+  if (!viewToken) {
+    const tokenRes = await requestDocumentViewTokenApi(id, { signal, forAdmin });
+    viewToken = tokenRes?.token || '';
+  }
+  if (!viewToken) {
+    throw new Error('Failed to obtain short-lived PDF view token');
+  }
+
+  const response = await fetch(
+    serviceUrl(`/api/documents/${encodeURIComponent(id)}/file?t=${encodeURIComponent(viewToken)}`),
+    {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+      signal
+    }
+  );
   if (!response.ok) {
-    let errMsg = 'Failed to stream protected PDF material';
+    let errMsg = response.status === 401 || response.status === 403
+      ? `Document access denied (${response.status})`
+      : 'Failed to stream protected PDF material';
     try {
       const data = await response.json();
       if (data?.error) errMsg = data.error;
     } catch {
       // ignore non-json
     }
-    throw new Error(errMsg);
+    const err = new Error(errMsg);
+    err.status = response.status;
+    throw err;
   }
   const watermarkHeader = response.headers.get('X-Technik-Watermark') || 'TECHNIK';
   const totalBytes = Number(response.headers.get('Content-Length') || 0);

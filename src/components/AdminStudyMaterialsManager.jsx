@@ -1,20 +1,21 @@
-import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import { BookOpen, Upload, Trash2, Eye, CheckCircle2, Clock, RefreshCw, ShieldAlert, Loader2 } from 'lucide-react';
 import {
   uploadAdminStudyMaterialApi,
   getAdminStudyMaterialsApi,
   updateAdminStudyMaterialApi,
-  deleteAdminStudyMaterialApi
+  deleteAdminStudyMaterialApi,
+  getAuthenticatedAdminIdentity
 } from '../services/api';
 
-const loadSecurePdfReader = () => import('./SecurePdfReaderModal');
-const SecurePdfReaderModal = lazy(loadSecurePdfReader);
+const loadSecurePdfReader = () => import('./SecurePdfViewer');
+const SecurePdfViewer = lazy(loadSecurePdfReader);
 
 function prefetchSecurePdfReader() {
-  loadSecurePdfReader().then((mod) => mod?.warmPdfEngine?.()).catch(() => {});
+  loadSecurePdfReader().catch(() => {});
 }
 
-export default function AdminStudyMaterialsManager() {
+export default function AdminStudyMaterialsManager({ adminEmail = '' }) {
   const [materials, setMaterials] = useState([]);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -27,6 +28,7 @@ export default function AdminStudyMaterialsManager() {
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState('PUBLISHED');
   const [pdfFile, setPdfFile] = useState(null);
+  const fileInputRef = useRef(null);
 
   const [filterClass, setFilterClass] = useState('All');
   const [filterSubject, setFilterSubject] = useState('All');
@@ -70,6 +72,9 @@ export default function AdminStudyMaterialsManager() {
       setTitle('');
       setDescription('');
       setPdfFile(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
       setMsg({ type: 'success', text: 'PDF uploaded securely and available to matching school portals.' });
       await fetchMaterials();
     } catch (err) {
@@ -92,8 +97,10 @@ export default function AdminStudyMaterialsManager() {
     }
   };
 
+  const resolvedAdminLabel = adminEmail || getAuthenticatedAdminIdentity() || 'Authorized Admin';
+
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete this study material permanently?')) return;
+    if (!window.confirm('Archive and remove this study material PDF from active portals?')) return;
     try {
       await deleteAdminStudyMaterialApi(id);
       await fetchMaterials();
@@ -103,7 +110,7 @@ export default function AdminStudyMaterialsManager() {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="admin-study-materials-panel" style={{ display: 'flex', flexDirection: 'column', gap: '20px', colorScheme: 'light' }}>
       {msg.text && (
         <div
           style={{
@@ -169,7 +176,14 @@ export default function AdminStudyMaterialsManager() {
           </div>
           <div>
             <label style={labelStyle}>Protected PDF File (.pdf) *</label>
-            <input type="file" accept=".pdf,application/pdf" onChange={(e) => setPdfFile(e.target.files?.[0] || null)} style={inputStyle} required />
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,application/pdf"
+              onChange={(e) => setPdfFile(e.target.files?.[0] || null)}
+              style={{ ...inputStyle, backgroundColor: '#ffffff', padding: '6px 10px' }}
+              required
+            />
           </div>
         </div>
 
@@ -324,9 +338,12 @@ export default function AdminStudyMaterialsManager() {
             </div>
           }
         >
-          <SecurePdfReaderModal
-            material={previewMaterial}
-            viewerInfo={{ schoolCode: 'TECHNIK-ADMIN', schoolName: 'Technik Admin Preview' }}
+          <SecurePdfViewer
+            documentId={previewMaterial.id}
+            viewerLabel={resolvedAdminLabel}
+            title={previewMaterial.title}
+            subtitle={[previewMaterial.class_name, previewMaterial.subject_name].filter(Boolean).join(' • ')}
+            forAdmin={true}
             onClose={() => setPreviewMaterial(null)}
           />
         </Suspense>
@@ -336,5 +353,14 @@ export default function AdminStudyMaterialsManager() {
 }
 
 const labelStyle = { display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#334155', marginBottom: '4px' };
-const inputStyle = { width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.86rem' };
+const inputStyle = {
+  width: '100%',
+  padding: '8px 10px',
+  borderRadius: '8px',
+  border: '1px solid #cbd5e1',
+  backgroundColor: '#f8fafc',
+  color: '#0f172a',
+  colorScheme: 'light',
+  fontSize: '0.86rem'
+};
 const btnMiniStyle = { display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#0f172a', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer' };
