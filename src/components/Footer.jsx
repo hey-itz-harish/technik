@@ -7,6 +7,22 @@ import {
   MapPin
 } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : Footer
+ * Module / Part : Shared Site Footer Component (Footer.jsx)
+ * Used In Pages : All public routes in AppContent (App.jsx) when !isPortalRoute(location.pathname)
+ * Description   : Renders the Technik Olympiad branded footer containing social media links,
+ *                 five categorized navigation/support columns, contact details, and dynamic copyright year.
+ * Parameters    : None
+ * Returns       : JSX footer element with responsive multi-column link grid and contact links
+ * Conditions    :
+ *   - Condition 1: Dynamically computes the current calendar year via new Date().getFullYear()
+ *   - Condition 2: Injects responsive CSS stylesheet ('footer-responsive-styles') once if document is defined
+ *   - Condition 3: External social links include target="_blank" and rel="noopener noreferrer" security attributes
+ * Side Effects  : Appends a style tag to document.head at module load when running in a browser DOM
+ * ============================================================================
+ */
 export default function Footer() {
   return (
     <footer style={styles.footer}>

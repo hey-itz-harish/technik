@@ -1,6 +1,26 @@
 import React, { useState } from 'react';
 import { ChevronRight, ChevronDown, FileText } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : OutlineNode
+ * Module / Part : Recursive Outline Tree Item (OutlineSidebar)
+ * Used In Pages : /schools, /admin, /technik-portal (SecurePdfViewer.jsx -> OutlineSidebar)
+ * Description   : Renders a single bookmark/outline entry with optional expand/collapse
+ *                 chevron toggle and recursively renders nested child outline items.
+ * Parameters    : {object} props - Component props
+ *                 {object} props.item - Sanitized outline node containing id, title, dest/url, and child items
+ *                 {number} props.depth - Zero-based nesting depth used for left indentation and initial expand state
+ *                 {Function} props.onNavigate - Handler invoked with the clicked outline item to jump to its destination
+ *                 {boolean} props.isLight - Whether the viewer is currently using the light color theme
+ * Returns       : {JSX.Element} Collapsible outline item row and its expanded descendant nodes
+ * Conditions    :
+ *   - Condition 1: Initializes expanded state to true only for top-level entries (depth < 1)
+ *   - Condition 2: Checks Array.isArray(item.items) && item.items.length > 0 before showing toggle button
+ *   - Condition 3: Renders child OutlineNode list only when hasChildren && expanded are both true
+ * Side Effects  : Updates local React expanded state on toggle click and invokes onNavigate on title click
+ * ============================================================================
+ */
 function OutlineNode({ item, depth, onNavigate, isLight }) {
   const [expanded, setExpanded] = useState(depth < 1);
   const hasChildren = Array.isArray(item.items) && item.items.length > 0;
@@ -75,6 +95,25 @@ function OutlineNode({ item, depth, onNavigate, isLight }) {
   );
 }
 
+/**
+ * ============================================================================
+ * Function      : OutlineSidebar
+ * Module / Part : Document Outline Sidebar (OutlineSidebar)
+ * Used In Pages : /schools, /admin, /technik-portal (SecurePdfViewer.jsx)
+ * Description   : Memoized sidebar panel that displays the PDF document's table of contents
+ *                 as an interactive tree or renders an empty-state notice when none exists.
+ * Parameters    : {object} props - Component props
+ *                 {Array<object>} props.outline - Sanitized hierarchical array of outline items from the PDF
+ *                 {Function} props.onNavigateItem - Callback invoked when the user selects an outline entry
+ *                 {string} props.theme - Active reader theme ('light' or 'dark')
+ * Returns       : {JSX.Element} Outline tree container or empty-outline placeholder message
+ * Conditions    :
+ *   - Condition 1: Derives isLight boolean strictly from theme === 'light'
+ *   - Condition 2: Renders empty-state message when !outline || outline.length === 0
+ *   - Condition 3: Maps top-level outline items to OutlineNode components starting at depth 0
+ * Side Effects  : None (delegates navigation to onNavigateItem callback)
+ * ============================================================================
+ */
 const OutlineSidebar = React.memo(function OutlineSidebar({ outline, onNavigateItem, theme }) {
   const isLight = theme === 'light';
 

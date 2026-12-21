@@ -812,12 +812,20 @@ canvas {
   color-scheme: light !important;
 }
 
-.admin-study-materials-panel input:not([type='file']),
-.admin-study-materials-panel select,
-.admin-study-materials-panel textarea {
+.admin-study-materials-panel input:not([type='file']):not(:disabled),
+.admin-study-materials-panel select:not(:disabled),
+.admin-study-materials-panel textarea:not(:disabled) {
   background-color: #f8fafc !important;
   color: #0f172a !important;
   border: 1px solid #cbd5e1;
+}
+
+.admin-study-materials-panel input:disabled,
+.admin-study-materials-panel select:disabled {
+  background-color: #eef2f6 !important;
+  color: #64748b !important;
+  border: 1px solid #cbd5e1;
+  cursor: not-allowed;
 }
 
 .admin-study-materials-panel input[type='file'] {

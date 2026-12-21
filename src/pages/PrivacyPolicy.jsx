@@ -18,6 +18,24 @@ import {
   Award
 } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : PrivacyPolicy
+ * Module / Part : Page Component (PrivacyPolicy.jsx)
+ * Used In Pages : /privacy and /privacy-policy (rendered inside AppContent in App.jsx)
+ * Description   : Renders the Technik Olympiad Private Limited Privacy Policy page,
+ *                 including legal navigation tabs, collected data categories, data
+ *                 usage purposes, children's privacy, photography/recognition rules,
+ *                 sharing/security policies, and privacy contact details.
+ * Parameters    : None (uses local static arrays collectedItems, usageItems, and styles)
+ * Returns       : JSX element displaying the complete Privacy Policy document
+ * Conditions    :
+ *   - Condition 1: Injects responsive CSS rules once if document is defined and styleId is absent
+ *   - Condition 2: Maps collectedItems and usageItems arrays into structured checklist cards
+ *   - Condition 3: Highlights the active Privacy Policy tab among legal navigation links
+ * Side Effects  : Conditionally appends a <style> tag ('privacy-responsive-styles') to document.head
+ * ============================================================================
+ */
 export default function PrivacyPolicy() {
 
   const collectedItems = [

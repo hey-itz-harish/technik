@@ -3,7 +3,22 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
 
-// URL normalizer for HashRouter: converts direct paths/queries (e.g. /activation-pending?token=...) into hash routes
+/**
+ * ============================================================================
+ * Function      : normalizeUrlForHashRouter
+ * Module / Part : HashRouter URL Normalizer IIFE (main.jsx)
+ * Used In Pages : Application bootstrap before React mounts (all direct external entry URLs)
+ * Description   : Converts direct server pathnames and query strings (such as /activation-pending?token=...)
+ *                 into HashRouter-compatible hash URLs (#/activation-pending?token=...) on startup.
+ * Parameters    : None (reads window.location.pathname, search, and hash)
+ * Returns       : void (exits early in non-browser environments or replaces browser history URL)
+ * Conditions    :
+ *   - Condition 1: Returns early if typeof window === 'undefined' (SSR/non-DOM guard)
+ *   - Condition 2: Triggers when pathname is non-root/non-index.html or search exists outside hash
+ *   - Condition 3: Updates history only when computed targetHash differs from existing window.location.hash
+ * Side Effects  : Mutates browser URL bar state via window.history.replaceState without reloading
+ * ============================================================================
+ */
 (function normalizeUrlForHashRouter() {
   if (typeof window === 'undefined') return;
   const pathname = window.location.pathname;

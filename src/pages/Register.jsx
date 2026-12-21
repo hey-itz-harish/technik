@@ -182,6 +182,30 @@ const FIELD_CONFIG = {
   declaration: { label: 'School Declaration', id: 'declaration-chk' }
 };
 
+/**
+ * ============================================================================
+ * Function      : Register
+ * Module / Part : Registration Page Component
+ * Used In Pages : /register (rendered by App.jsx)
+ * Description   : Renders the unified School & Coordinator Registration and
+ *                 Student Registration workflows with step indicators, live
+ *                 mistake summaries, school code verification, and submission modals.
+ * Parameters    : { onRegisterSuccess, clearSelectedTrack } - optional callback
+ *                 props from App.jsx for updating registrations and clearing track.
+ * Returns       : JSX.Element - Full registration page with category switcher,
+ *                 forms, validation summaries, and status/error modals.
+ * Conditions    :
+ *   - Condition 1: Reads query params (?type, ?level, ?role) to initialize
+ *     activeCategory to 'student' when value equals 'student', else 'school'.
+ *   - Condition 2: Switches between School and Student forms and computes step
+ *     completion states and activeMistakes / activeStudentMistakes via useMemo.
+ *   - Condition 3: Renders student success modal, school confirmation modal, or
+ *     error popup modal based on modal and errorMessage state.
+ * Side Effects  : Calls verifySchoolCodeApi, registerStudentApi, registerSchoolApi,
+ *                 navigates to /activation-pending or /login?role=student, and
+ *                 injects CSS keyframes/responsive styles into document.head.
+ * ============================================================================
+ */
 export default function Register({ onRegisterSuccess, clearSelectedTrack }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -256,7 +280,26 @@ export default function Register({ onRegisterSuccess, clearSelectedTrack }) {
     studentDeclarationConfirmed
   );
 
-  // Verify School Code
+  /**
+   * ============================================================================
+   * Function      : handleVerifySchool
+   * Module / Part : Student Registration Handler (inside Register)
+   * Used In Pages : /register (Register.jsx)
+   * Description   : Validates the entered school code and queries the backend to
+   *                 verify and load partner school metadata for linked students.
+   * Parameters    : Uses studentDetails.schoolCode state; accepts no arguments.
+   * Returns       : Promise<void> - Updates verifiedSchool, schoolVerifyError,
+   *                 isVerifyingSchool, and fieldErrors state.
+   * Conditions    :
+   *   - Condition 1: If trimmed schoolCode is empty, sets studentSchoolCode
+   *     field error and returns early without calling the API.
+   *   - Condition 2: If API returns school data with schoolName, name, or
+   *     schoolCode, populates verifiedSchool and clears studentSchoolCode error.
+   *   - Condition 3: On missing school fields or thrown error, sets
+   *     schoolVerifyError and always resets isVerifyingSchool in finally.
+   * Side Effects  : Calls verifySchoolCodeApi(code) and updates React state.
+   * ============================================================================
+   */
   const handleVerifySchool = async () => {
     const code = studentDetails.schoolCode.trim();
     if (!code) {
@@ -291,7 +334,28 @@ export default function Register({ onRegisterSuccess, clearSelectedTrack }) {
     }
   };
 
-  // Validate Student Form
+  /**
+   * ============================================================================
+   * Function      : validateStudentForm
+   * Module / Part : Student Form Validation Helper (inside Register)
+   * Used In Pages : /register (Register.jsx)
+   * Description   : Validates all required student registration fields including
+   *                 school mode verification, grade, email, parent details,
+   *                 10-digit phone numbers, password rules, and declaration.
+   * Parameters    : Reads studentMode, studentDetails, verifiedSchool,
+   *                 studentPassword, studentConfirmPassword, and
+   *                 studentDeclarationConfirmed from component state.
+   * Returns       : boolean - True when no validation errors exist, else false.
+   * Conditions    :
+   *   - Condition 1: When studentMode is 'school', requires non-empty
+   *     schoolCode and a truthy verifiedSchool object.
+   *   - Condition 2: Checks email regex, non-empty fatherName/city, 10-digit
+   *     numeric parentPhone (and optional phone), and password >= 6 chars match.
+   *   - Condition 3: Sets studentDeclarationError if declaration is unchecked
+   *     and stores all errors in fieldErrors state.
+   * Side Effects  : Updates studentDeclarationError and fieldErrors React state.
+   * ============================================================================
+   */
   const validateStudentForm = () => {
     const errs = {};
 
@@ -366,7 +430,27 @@ export default function Register({ onRegisterSuccess, clearSelectedTrack }) {
     return Object.keys(errs).length === 0;
   };
 
-  // Submit Student Form
+  /**
+   * ============================================================================
+   * Function      : handleStudentRegisterSubmit
+   * Module / Part : Student Registration Submit Handler (inside Register)
+   * Used In Pages : /register (Register.jsx)
+   * Description   : Handles student registration form submission, runs
+   *                 validation, builds the API payload, submits registration,
+   *                 and notifies parent callbacks upon success.
+   * Parameters    : e (React.FormEvent) - Form submit event from student form.
+   * Returns       : Promise<void> - Updates processing/modal/error states.
+   * Conditions    :
+   *   - Condition 1: Marks submitAttempted true; if validateStudentForm() fails,
+   *     scrolls smoothly to #student-mistakes-summary after 50ms and aborts.
+   *   - Condition 2: Builds school-linked or independent payload with fallback
+   *     phone and schoolName values before calling registerStudentApi.
+   *   - Condition 3: Invokes onRegisterSuccess and clearSelectedTrack if passed;
+   *     on API error closes modal, stops processing, and sets errorMessage.
+   * Side Effects  : Calls registerStudentApi(payload), setTimeout, DOM
+   *                 scrollIntoView on #student-mistakes-summary, and React state.
+   * ============================================================================
+   */
   const handleStudentRegisterSubmit = async (e) => {
     e.preventDefault();
     setSubmitAttempted(true);
@@ -505,6 +589,23 @@ export default function Register({ onRegisterSuccess, clearSelectedTrack }) {
   // Field-level Validation Errors State
   const [fieldErrors, setFieldErrors] = useState({});
 
+  /**
+   * ============================================================================
+   * Function      : clearFieldError
+   * Module / Part : Form Error State Helper (inside Register)
+   * Used In Pages : /register (Register.jsx)
+   * Description   : Removes a single validation error entry from fieldErrors
+   *                 when the user updates the corresponding input field.
+   * Parameters    : key (string) - Error key in fieldErrors to clear.
+   * Returns       : void - Updates fieldErrors state if the key exists.
+   * Conditions    :
+   *   - Condition 1: Checks if prev[key] exists; if absent, returns prev
+   *     unchanged to avoid unnecessary state object clones.
+   *   - Condition 2: Clones prev and deletes updated[key] when present.
+   *   - Condition 3: Safe for any school or student field key string.
+   * Side Effects  : Updates fieldErrors React state via setFieldErrors.
+   * ============================================================================
+   */
   const clearFieldError = (key) => {
     setFieldErrors(prev => {
       if (!prev[key]) return prev;
@@ -514,6 +615,24 @@ export default function Register({ onRegisterSuccess, clearSelectedTrack }) {
     });
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleFocusField
+   * Module / Part : DOM Focus Helper (inside Register)
+   * Used In Pages : /register (Register.jsx)
+   * Description   : Scrolls smoothly to and focuses a form input identified by
+   *                 DOM element ID when clicked in the mistakes summary box.
+   * Parameters    : fieldId (string) - Target DOM element ID to focus.
+   * Returns       : void - Performs DOM scroll and focus if element exists.
+   * Conditions    :
+   *   - Condition 1: Returns immediately if fieldId is falsy.
+   *   - Condition 2: Queries document.getElementById(fieldId) safely.
+   *   - Condition 3: Calls scrollIntoView (smooth, center) and focus() only
+   *     when the target element is found in the DOM.
+   * Side Effects  : Calls DOM methods document.getElementById, scrollIntoView,
+   *                 and focus on the matching form element.
+   * ============================================================================
+   */
   const handleFocusField = (fieldId) => {
     if (!fieldId) return;
     const el = document.getElementById(fieldId);
@@ -615,6 +734,26 @@ export default function Register({ onRegisterSuccess, clearSelectedTrack }) {
 
   const hasStudentMistakes = activeStudentMistakes.length > 0;
 
+  /**
+   * ============================================================================
+   * Function      : validateSchoolForm
+   * Module / Part : School Form Validation Helper (inside Register)
+   * Used In Pages : /register (Register.jsx)
+   * Description   : Validates all school, coordinator, credential, and
+   *                 declaration fields before submitting school registration.
+   * Parameters    : Reads schoolDetails, coordinatorDetails, password,
+   *                 confirmPassword, and declarationConfirmed from state.
+   * Returns       : boolean - True if all school validation checks pass.
+   * Conditions    :
+   *   - Condition 1: Validates required school fields (schoolName, board, state,
+   *     district, city, address, principalName) plus email regex and 10-digit mobile.
+   *   - Condition 2: Validates password (>= 6 chars), confirmPassword match, and
+   *     coordinator name, designation, 10-digit mobile, and email regex.
+   *   - Condition 3: Sets declarationError when declarationConfirmed is false
+   *     and commits all collected errors via setFieldErrors(errs).
+   * Side Effects  : Updates declarationError and fieldErrors React state.
+   * ============================================================================
+   */
   const validateSchoolForm = () => {
     const errs = {};
 
@@ -677,7 +816,27 @@ export default function Register({ onRegisterSuccess, clearSelectedTrack }) {
     return Object.keys(errs).length === 0;
   };
 
-  // Submit School Registration Form
+  /**
+   * ============================================================================
+   * Function      : handleSchoolRegisterSubmit
+   * Module / Part : School Registration Submit Handler (inside Register)
+   * Used In Pages : /register (Register.jsx)
+   * Description   : Validates and submits the school & coordinator registration
+   *                 form, triggers confirmation modal state, and generates a
+   *                 local registration ID for client-side callback tracking.
+   * Parameters    : e (React.FormEvent) - Form submit event from school form.
+   * Returns       : Promise<void> - Updates modal, processing, and error state.
+   * Conditions    :
+   *   - Condition 1: Sets submitAttempted true; if validateSchoolForm() fails,
+   *     scrolls to #registration-mistakes-summary after 50ms and exits.
+   *   - Condition 2: Calls registerSchoolApi and generates local SCH-... ID
+   *     from district, board, and random suffix for onRegisterSuccess callback.
+   *   - Condition 3: Catches submission errors to close modal, reset
+   *     isProcessing to true, and display err.message in errorMessage.
+   * Side Effects  : Calls registerSchoolApi, setTimeout, DOM scrollIntoView,
+   *                 optional callbacks, and React state setters.
+   * ============================================================================
+   */
   const handleSchoolRegisterSubmit = async (e) => {
     e.preventDefault();
     setSubmitAttempted(true);
@@ -726,6 +885,23 @@ export default function Register({ onRegisterSuccess, clearSelectedTrack }) {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleFinishModal
+   * Module / Part : Confirmation Modal Action Handler (inside Register)
+   * Used In Pages : /register (Register.jsx)
+   * Description   : Closes the school registration success modal and navigates
+   *                 the user to the activation-pending page with school details.
+   * Parameters    : Reads schoolDetails.email and schoolDetails.schoolName from
+   *                 component state; accepts no arguments.
+   * Returns       : void - Triggers modal close and route navigation.
+   * Conditions    :
+   *   - Condition 1: Unconditionally hides the confirmation modal via setShowModal(false).
+   *   - Condition 2: Passes email and schoolName via React Router location state.
+   *   - Condition 3: Relies on schoolDetails populated prior to submission.
+   * Side Effects  : Updates showModal state and navigates to /activation-pending.
+   * ============================================================================
+   */
   const handleFinishModal = () => {
     setShowModal(false);
     navigate('/activation-pending', {

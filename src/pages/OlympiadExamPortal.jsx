@@ -43,6 +43,26 @@ import {
 } from '../services/api';
 
 
+/**
+ * ============================================================================
+ * Function      : OlympiadExamPortal
+ * Module / Part : Page Component (Proctored Olympiad Examination Portal)
+ * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (App.jsx)
+ * Description   : Renders and orchestrates the full-screen proctored Olympiad
+ *                 examination lifecycle including access code verification,
+ *                 screen-share preflight, walkthrough guide, live anti-cheat
+ *                 exam workspace, timer/heartbeat sync, and final submission.
+ * Parameters    : None (uses router navigation, URL search params, and state)
+ * Returns       : JSX.Element representing the current exam phase view
+ * Conditions    :
+ *   - Condition 1: Auto-verifies candidate if `code` query param is present
+ *   - Condition 2: Routes across VERIFY, PREFLIGHT, INTRO, EXAM, BLOCKED,
+ *                  RESUME_INTERRUPT_PROMPT, PAUSED_ERROR, and SUBMITTED phases
+ *   - Condition 3: Enforces fullscreen, screen sharing, and tab-switch locks
+ * Side Effects  : API calls to exam endpoints, media stream capture, timers,
+ *                 fullscreen requests, and window/document proctoring listeners
+ * ============================================================================
+ */
 export default function OlympiadExamPortal() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -111,6 +131,22 @@ export default function OlympiadExamPortal() {
   }, [searchParams]);
 
   // Show a temporary proctor toast notification
+  /**
+   * ============================================================================
+   * Function      : notifyProctor
+   * Module / Part : Inner Helper (OlympiadExamPortal)
+   * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+   * Description   : Displays a transient proctor alert toast banner in the
+   *                 top-right corner and auto-dismisses it after 4.5 seconds.
+   * Parameters    : msg (string), type ('info' | 'success' | 'warning' | 'error')
+   * Returns       : void (updates `proctorToast` state)
+   * Conditions    :
+   *   - Condition 1: Defaults `type` to 'info' when omitted
+   *   - Condition 2: Assigns unique timestamp `id` to the toast payload
+   *   - Condition 3: Clears `proctorToast` state unconditionally after 4500ms
+   * Side Effects  : Updates React state and schedules a 4500ms setTimeout timer
+   * ============================================================================
+   */
   const notifyProctor = (msg, type = 'info') => {
     setProctorToast({ msg, type, id: Date.now() });
     setTimeout(() => {
@@ -121,6 +157,25 @@ export default function OlympiadExamPortal() {
   // --------------------------------------------------------------------------
   // STEP 1: VERIFY ACCESS CODE
   // --------------------------------------------------------------------------
+  /**
+   * ============================================================================
+   * Function      : handleVerifyCode
+   * Module / Part : Inner Async Handler (OlympiadExamPortal)
+   * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+   * Description   : Validates the candidate access code with the backend API,
+   *                 restores saved answers/question index/time remaining, and
+   *                 transitions the portal into the appropriate exam phase.
+   * Parameters    : codeToVerify (optional string override from URL param)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Rejects empty trimmed uppercase code with `verifyError`
+   *   - Condition 2: Restores `savedAnswers`, `currentQuestion`, and timer from
+   *                  `timeRemaining` or `allocatedDuration * 60`
+   *   - Condition 3: Branches on status (SUBMITTED, BLOCKED, RESUME_ALLOWED/
+   *                  autoResume, PAUSED without resumeAllowed, or PREFLIGHT)
+   * Side Effects  : Calls `verifyExamAccessApi` and updates exam phase states
+   * ============================================================================
+   */
   const handleVerifyCode = async (codeToVerify) => {
     const code = (codeToVerify || accessCodeInput || '').trim().toUpperCase();
     if (!code) {
@@ -178,6 +233,23 @@ export default function OlympiadExamPortal() {
   };
 
   // Re-check if admin enabled resume while in PAUSED_ERROR phase
+  /**
+   * ============================================================================
+   * Function      : handleCheckResumeApproval
+   * Module / Part : Inner Async Handler (OlympiadExamPortal)
+   * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+   * Description   : Polls backend verification during PAUSED_ERROR phase to
+   *                 check whether an administrator has authorized session resume.
+   * Parameters    : None (reads `examData?.accessCode`)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Returns early if `examData?.accessCode` is missing
+   *   - Condition 2: Transitions to BLOCKED if session was blocked, or PREFLIGHT
+   *                  when `resumeAllowed`, `RESUME_ALLOWED`, or `NOT_STARTED`
+   *   - Condition 3: Catches API errors and surfaces warning/error via toast
+   * Side Effects  : Calls `verifyExamAccessApi`, updates loading/phase/examData
+   * ============================================================================
+   */
   const handleCheckResumeApproval = async () => {
     if (!examData?.accessCode) return;
     setVerifyLoading(true);
@@ -204,6 +276,25 @@ export default function OlympiadExamPortal() {
   // --------------------------------------------------------------------------
   // STEP 2: PRE-FLIGHT HARDWARE & SCREEN SHARE VERIFICATION (NO WEBCAM REQUIRED)
   // --------------------------------------------------------------------------
+  /**
+   * ============================================================================
+   * Function      : requestScreenShare
+   * Module / Part : Inner Async Handler (OlympiadExamPortal)
+   * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+   * Description   : Prompts the candidate to share their entire monitor via
+   *                 `getDisplayMedia`, attaches stream stop listeners, and binds
+   *                 the live feed to the preview video element.
+   * Parameters    : None (reads `examData?.accessCode`, `screenVideoRef`)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Throws error if `navigator.mediaDevices.getDisplayMedia`
+   *                  is unavailable in the current browser
+   *   - Condition 2: Binds `track.onended` to pause exam and log proctor event
+   *   - Condition 3: Sets `preflightError` and resets `screenReady` on denial
+   * Side Effects  : Requests display capture permission, assigns `srcObject`,
+   *                 and calls `logProctorEventApi` if track ends prematurely
+   * ============================================================================
+   */
   const requestScreenShare = async () => {
     setPreflightError('');
     try {
@@ -266,6 +357,22 @@ export default function OlympiadExamPortal() {
   }, [phase, screenStream]);
 
   // Launch Intro/Guide Page (not yet starting exam timer)
+  /**
+   * ============================================================================
+   * Function      : handleProceedToIntro
+   * Module / Part : Inner Async Handler (OlympiadExamPortal)
+   * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+   * Description   : Validates preflight readiness (screen share active and
+   *                 honor code accepted) before transitioning to the INTRO guide.
+   * Parameters    : None (reads `screenReady`, `rulesAccepted`)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Blocks transition with `preflightError` if `!screenReady`
+   *   - Condition 2: Blocks transition with `preflightError` if `!rulesAccepted`
+   *   - Condition 3: Resets `introStep` to 0 and sets `phase` to 'INTRO'
+   * Side Effects  : Updates `preflightError`, `introStep`, and `phase` states
+   * ============================================================================
+   */
   const handleProceedToIntro = async () => {
     if (!screenReady) {
       setPreflightError('Mandatory: Please share your entire screen before proceeding.');
@@ -280,6 +387,24 @@ export default function OlympiadExamPortal() {
   };
 
   // Launch Live Exam Session from Intro page
+  /**
+   * ============================================================================
+   * Function      : handleStartExam
+   * Module / Part : Inner Async Handler (OlympiadExamPortal)
+   * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+   * Description   : Re-verifies screen share and rule acceptance, requests browser
+   *                 fullscreen mode, notifies the backend to start the session,
+   *                 and enters the live EXAM workspace.
+   * Parameters    : None (reads `screenReady`, `rulesAccepted`, `examData`)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Guards against missing `screenReady` or `!rulesAccepted`
+   *   - Condition 2: Attempts `requestFullscreen` and silently ignores rejection
+   *   - Condition 3: Catches `startExamSessionApi` errors into `preflightError`
+   * Side Effects  : Requests DOM fullscreen, calls `startExamSessionApi`, sets
+   *                 `phase` to 'EXAM', and triggers a success proctor toast
+   * ============================================================================
+   */
   const handleStartExam = async () => {
 
     if (!screenReady) {
@@ -315,6 +440,22 @@ export default function OlympiadExamPortal() {
   };
 
   // Helper to capture a lightweight JPEG snapshot of the student screen for Admin live monitoring
+  /**
+   * ============================================================================
+   * Function      : captureScreenSnapshot
+   * Module / Part : Memoized Inner Helper (OlympiadExamPortal)
+   * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+   * Description   : Captures a resized 480x270 JPEG data-URL snapshot from the
+   *                 active screen-share `<video>` element for live admin monitoring.
+   * Parameters    : None (depends on `screenStream`, `screenVideoRef`, `sidebarScreenRef`)
+   * Returns       : string (base64 JPEG data URL) or null if unavailable
+   * Conditions    :
+   *   - Condition 1: Returns null if video ref or `screenStream` is missing
+   *   - Condition 2: Returns null if video dimensions (`videoWidth`/`videoHeight`) are 0
+   *   - Condition 3: Catches canvas draw/export errors and returns null safely
+   * Side Effects  : Creates an offscreen HTML `<canvas>` element transiently
+   * ============================================================================
+   */
   const captureScreenSnapshot = useCallback(() => {
     const video = screenVideoRef.current || sidebarScreenRef.current;
     if (!video || !screenStream) return null;
@@ -340,6 +481,24 @@ export default function OlympiadExamPortal() {
     if (phase !== 'EXAM') return;
 
     // Detect Tab Switch / Window Blur -> Permanently block candidate until test timer ends
+    /**
+     * ==========================================================================
+     * Function      : handleVisibilityChange
+     * Module / Part : Inner Event Handler (OlympiadExamPortal)
+     * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+     * Description   : Detects tab switches or minimized windows via `document.hidden`
+     *                 during an active exam and immediately locks the session.
+     * Parameters    : None (reads `document.hidden`, `phaseRef`, `isBlockedRef`)
+     * Returns       : void
+     * Conditions    :
+     *   - Condition 1: Fires only when `document.hidden` is true, `phaseRef` is
+     *                  'EXAM', and `!isBlockedRef.current`
+     *   - Condition 2: Updates `isBlockedRef`, `isBlocked`, `blockedReason`,
+     *                  `phase` ('BLOCKED'), and increments `violationsCount`
+     *   - Condition 3: Reports block only if `examData?.accessCode` exists
+     * Side Effects  : Calls `blockExamSessionApi` and locks the exam UI
+     * ==========================================================================
+     */
     const handleVisibilityChange = () => {
       if (document.hidden && phaseRef.current === 'EXAM' && !isBlockedRef.current) {
         isBlockedRef.current = true;
@@ -358,6 +517,22 @@ export default function OlympiadExamPortal() {
       }
     };
 
+    /**
+     * ==========================================================================
+     * Function      : handleWindowBlur
+     * Module / Part : Inner Event Handler (OlympiadExamPortal)
+     * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+     * Description   : Handles browser window focus loss during the exam, locking
+     *                 on hidden documents or warning on external focus loss.
+     * Parameters    : None (reads `phaseRef`, `isBlockedRef`, `document.hidden`)
+     * Returns       : void
+     * Conditions    :
+     *   - Condition 1: Acts only when `phaseRef.current === 'EXAM'` and not blocked
+     *   - Condition 2: Delegates to `handleVisibilityChange` if `document.hidden`
+     *   - Condition 3: Displays a warning toast when window blurs while visible
+     * Side Effects  : May invoke `handleVisibilityChange` or `notifyProctor`
+     * ==========================================================================
+     */
     const handleWindowBlur = () => {
       if (phaseRef.current === 'EXAM' && !isBlockedRef.current) {
         // If window is blurred and document hidden, it's a tab/window switch
@@ -370,6 +545,22 @@ export default function OlympiadExamPortal() {
     };
 
     // Detect Fullscreen Exit
+    /**
+     * ==========================================================================
+     * Function      : handleFullscreenChange
+     * Module / Part : Inner Event Handler (OlympiadExamPortal)
+     * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+     * Description   : Monitors browser fullscreen exit events during the EXAM
+     *                 phase, prompts re-entry via modal, and logs the violation.
+     * Parameters    : None (reads `document.fullscreenElement`, `phase`, `examData`)
+     * Returns       : void
+     * Conditions    :
+     *   - Condition 1: Triggers only if `!document.fullscreenElement` and `phase === 'EXAM'`
+     *   - Condition 2: Opens `showWarningModal` instructing fullscreen re-entry
+     *   - Condition 3: Logs `FULLSCREEN_EXIT` if `examData?.accessCode` is present
+     * Side Effects  : Updates modal state and calls `logProctorEventApi`
+     * ==========================================================================
+     */
     const handleFullscreenChange = () => {
       if (!document.fullscreenElement && phase === 'EXAM') {
         setShowWarningModal({
@@ -390,7 +581,39 @@ export default function OlympiadExamPortal() {
     };
 
     // Block right-click context menu and copy-paste shortcuts
+    /**
+     * ==========================================================================
+     * Function      : handleContextMenu
+     * Module / Part : Inner Event Handler (OlympiadExamPortal)
+     * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+     * Description   : Disables the browser's right-click context menu while the
+     *                 candidate is inside the proctored EXAM phase.
+     * Parameters    : e (MouseEvent)
+     * Returns       : void
+     * Conditions    :
+     *   - Condition 1: Registered only during `phase === 'EXAM'`
+     *   - Condition 2: Invokes `e.preventDefault()` unconditionally on event
+     *   - Condition 3: Cleaned up automatically when effect unmounts
+     * Side Effects  : Prevents default browser context menu behavior
+     * ==========================================================================
+     */
     const handleContextMenu = (e) => e.preventDefault();
+    /**
+     * ==========================================================================
+     * Function      : handleKeyDown
+     * Module / Part : Inner Event Handler (OlympiadExamPortal)
+     * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+     * Description   : Intercepts and blocks restricted clipboard, tab/window,
+     *                 print, and developer-tools keyboard shortcuts during exam.
+     * Parameters    : e (KeyboardEvent)
+     * Returns       : void
+     * Conditions    :
+     *   - Condition 1: Matches Ctrl + (c, v, u, a, p, s, t, n, w) case-insensitively
+     *   - Condition 2: Matches `F12` key for browser DevTools
+     *   - Condition 3: Matches Ctrl + Shift + (i, j, c) and notifies candidate
+     * Side Effects  : Calls `e.preventDefault()` and triggers warning toast
+     * ==========================================================================
+     */
     const handleKeyDown = (e) => {
       // Block Ctrl+C, Ctrl+V, Ctrl+U, F12, Ctrl+Shift+I, Ctrl+T, Ctrl+N
       if (
@@ -404,6 +627,22 @@ export default function OlympiadExamPortal() {
     };
 
     // Handle Chrome Window Closed / Network Interruption -> Mark as Auto-Resume
+    /**
+     * ==========================================================================
+     * Function      : handleBeforeUnload
+     * Module / Part : Inner Event Handler (OlympiadExamPortal)
+     * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+     * Description   : Persists exam progress and marks the session as an
+     *                 accidental interruption when the browser closes or unloads.
+     * Parameters    : None (reads `phaseRef`, `examData`, `isBlockedRef`, state refs)
+     * Returns       : void
+     * Conditions    :
+     *   - Condition 1: Executes only during `phaseRef.current === 'EXAM'`
+     *   - Condition 2: Requires valid `examData?.accessCode`
+     *   - Condition 3: Skips interrupt API if session is already blocked
+     * Side Effects  : Dispatches `interruptExamSessionApi` with latest state refs
+     * ==========================================================================
+     */
     const handleBeforeUnload = () => {
       if (phaseRef.current === 'EXAM' && examData?.accessCode && !isBlockedRef.current) {
         interruptExamSessionApi({
@@ -513,6 +752,22 @@ export default function OlympiadExamPortal() {
   const currentQNum = currentQ ? (currentQ.questionNumber || currentQIndex + 1) : 1;
   const currentSelectedOpt = answers[String(currentQNum)] !== undefined ? answers[String(currentQNum)] : -1;
 
+  /**
+   * ============================================================================
+   * Function      : handleSelectOption
+   * Module / Part : Inner Event Handler (OlympiadExamPortal)
+   * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+   * Description   : Records the candidate's selected MCQ option in local state
+   *                 and persists the answer immediately to the backend service.
+   * Parameters    : optIdx (number - zero-based index of the chosen option)
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Maps `currentQNum` to string key inside `answers` state
+   *   - Condition 2: Sends answer payload only if `examData?.accessCode` exists
+   *   - Condition 3: Swallows transient save API errors silently (heartbeat syncs)
+   * Side Effects  : Updates `answers` state and invokes `saveExamAnswerApi`
+   * ============================================================================
+   */
   const handleSelectOption = (optIdx) => {
     const qKey = String(currentQNum);
     const updated = { ...answers, [qKey]: optIdx };
@@ -529,6 +784,22 @@ export default function OlympiadExamPortal() {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleClearOption
+   * Module / Part : Inner Event Handler (OlympiadExamPortal)
+   * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+   * Description   : Clears the selected option for the active question in local
+   *                 state and records `-1` (unanswered) on the backend.
+   * Parameters    : None (uses `currentQNum`, `answers`, `examData`, `timeRemaining`)
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Deletes `String(currentQNum)` from cloned `answers` map
+   *   - Condition 2: Sends `selectedOption: -1` only when `accessCode` is set
+   *   - Condition 3: Suppresses network failure rejections silently
+   * Side Effects  : Updates `answers` state and invokes `saveExamAnswerApi`
+   * ============================================================================
+   */
   const handleClearOption = () => {
     const qKey = String(currentQNum);
     const updated = { ...answers };
@@ -545,6 +816,22 @@ export default function OlympiadExamPortal() {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : toggleMarkForReview
+   * Module / Part : Inner Event Handler (OlympiadExamPortal)
+   * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+   * Description   : Toggles the current question index inside the
+   *                 `markedForReview` Set so candidates can flag questions.
+   * Parameters    : None (reads `currentQIndex` and updates `markedForReview`)
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Removes `currentQIndex` if already present in the Set
+   *   - Condition 2: Adds `currentQIndex` if not currently marked for review
+   *   - Condition 3: Clones the Set to trigger immutable React state update
+   * Side Effects  : Updates `markedForReview` state
+   * ============================================================================
+   */
   const toggleMarkForReview = () => {
     setMarkedForReview(prev => {
       const next = new Set(prev);
@@ -558,6 +845,22 @@ export default function OlympiadExamPortal() {
   };
 
   // Reconnect screen share if interrupted
+  /**
+   * ============================================================================
+   * Function      : handleResumeScreenShare
+   * Module / Part : Inner Async Handler (OlympiadExamPortal)
+   * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+   * Description   : Re-requests screen sharing after an interruption and sends
+   *                 an immediate heartbeat confirming `screenShareActive: true`.
+   * Parameters    : None (reads `examData`, `timeRemaining`, `currentQIndex`, `answers`)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Awaits `requestScreenShare()` to restore display stream
+   *   - Condition 2: Sends heartbeat only when `examData?.accessCode` is defined
+   *   - Condition 3: Ignores heartbeat request failures silently
+   * Side Effects  : Requests display media stream and calls `sendExamHeartbeatApi`
+   * ============================================================================
+   */
   const handleResumeScreenShare = async () => {
     await requestScreenShare();
     if (examData?.accessCode) {
@@ -572,6 +875,22 @@ export default function OlympiadExamPortal() {
   };
 
   // Re-enter Fullscreen mode helper
+  /**
+   * ============================================================================
+   * Function      : handleReenterFullscreen
+   * Module / Part : Inner Event Handler (OlympiadExamPortal)
+   * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+   * Description   : Requests browser fullscreen mode again and dismisses the
+   *                 fullscreen exit warning modal.
+   * Parameters    : None
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Calls `requestFullscreen` only if supported on `documentElement`
+   *   - Condition 2: Catches fullscreen promise rejection without throwing
+   *   - Condition 3: Resets `showWarningModal` to null unconditionally
+   * Side Effects  : Requests DOM fullscreen and clears `showWarningModal` state
+   * ============================================================================
+   */
   const handleReenterFullscreen = () => {
     if (document.documentElement.requestFullscreen) {
       document.documentElement.requestFullscreen().catch(() => {});
@@ -582,6 +901,24 @@ export default function OlympiadExamPortal() {
   // --------------------------------------------------------------------------
   // STEP 6: FINAL TEST SUBMISSION
   // --------------------------------------------------------------------------
+  /**
+   * ============================================================================
+   * Function      : handleFinalSubmit
+   * Module / Part : Inner Async Handler (OlympiadExamPortal)
+   * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+   * Description   : Submits final answers to the backend evaluation engine,
+   *                 stops screen-sharing tracks, exits fullscreen, and transitions
+   *                 the UI to the SUBMITTED confirmation view.
+   * Parameters    : autoExpired (boolean, default false - true on timer expiry)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Prevents duplicate submission when `isSubmitting` is true
+   *   - Condition 2: Stops active `screenStream` tracks and exits fullscreen
+   *   - Condition 3: Surfaces error toast on failure and resets `isSubmitting`
+   * Side Effects  : Calls `submitExamApi`, stops media tracks, exits fullscreen,
+   *                 and updates `submissionResult`, `phase`, and `isSubmitting`
+   * ============================================================================
+   */
   const handleFinalSubmit = async (autoExpired = false) => {
     if (isSubmitting) return;
     setIsSubmitting(true);
@@ -617,6 +954,22 @@ export default function OlympiadExamPortal() {
   });
 
   // Format seconds into HH:MM:SS
+  /**
+   * ============================================================================
+   * Function      : formatTime
+   * Module / Part : Inner Formatting Helper (OlympiadExamPortal)
+   * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+   * Description   : Formats remaining seconds into a zero-padded `HH:MM:SS`
+   *                 string (when >= 1 hour) or `MM:SS` string for UI display.
+   * Parameters    : secs (number - remaining time in seconds)
+   * Returns       : string formatted countdown clock value
+   * Conditions    :
+   *   - Condition 1: Computes hours, minutes, and seconds via `Math.floor`
+   *   - Condition 2: Includes `HH:` prefix only when `h > 0`
+   *   - Condition 3: Pads each time segment to 2 digits with leading zeros
+   * Side Effects  : None (pure formatting helper)
+   * ============================================================================
+   */
   const formatTime = (secs) => {
     const h = Math.floor(secs / 3600);
     const m = Math.floor((secs % 3600) / 60);
@@ -628,6 +981,22 @@ export default function OlympiadExamPortal() {
   };
 
   // Get status of a question for palette
+  /**
+   * ============================================================================
+   * Function      : getQuestionPaletteStatus
+   * Module / Part : Inner Helper (OlympiadExamPortal)
+   * Used In Pages : /olympiad-exam, /olympiad-test, /exam-portal (OlympiadExamPortal.jsx)
+   * Description   : Determines the palette status key for a given question
+   *                 index based on answered state and review-flag membership.
+   * Parameters    : qIdx (number - zero-based index in `questions` array)
+   * Returns       : 'ANSWERED_REVIEW' | 'REVIEW' | 'ANSWERED' | 'UNANSWERED'
+   * Conditions    :
+   *   - Condition 1: Resolves question number from `q.questionNumber` or `qIdx + 1`
+   *   - Condition 2: Returns 'ANSWERED_REVIEW' when both answered and flagged
+   *   - Condition 3: Falls back through 'REVIEW', 'ANSWERED', and 'UNANSWERED'
+   * Side Effects  : None (pure lookup helper)
+   * ============================================================================
+   */
   const getQuestionPaletteStatus = (qIdx) => {
     const q = questions[qIdx];
     const qNum = q ? (q.questionNumber || qIdx + 1) : qIdx + 1;

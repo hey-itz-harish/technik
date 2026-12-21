@@ -20,6 +20,23 @@ import {
   Eye
 } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : About
+ * Module / Part : About Page Component (src/pages/About.jsx)
+ * Used In Pages : Route "/about" (App.jsx)
+ * Description   : Renders the About Us page showcasing Technik Olympiad's
+ *                 background, Pride Award and Olympiad initiatives, company
+ *                 journey timeline (2018-Beyond 2026), vision/mission, leadership, and differentiators.
+ * Parameters    : None (stateless presentation page component)
+ * Returns       : JSX.Element - Structured multi-section About page
+ * Conditions    :
+ *   - Condition 1: Links directly to "/awards" and "/catalog" from initiative cards
+ *   - Condition 2: Displays static timeline milestones from 2018 through Beyond 2026
+ *   - Condition 3: Responsive layout breakpoints adapt grids via injected stylesheet classes
+ * Side Effects  : None within component execution (module-level stylesheet appended to document.head)
+ * ============================================================================
+ */
 export default function About() {
   return (
     <div style={styles.page}>

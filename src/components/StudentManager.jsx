@@ -44,6 +44,30 @@ const GRADE_OPTIONS = [
   'Grade 12'
 ];
 
+/**
+ * ============================================================================
+ * Function      : StudentManager
+ * Module / Part : School Portal Component (StudentManager.jsx)
+ * Used In Pages : /schools (Schools.jsx)
+ * Description   : Manages a school's enrolled student roster with search,
+ *                 grade/year filtering, multi-select bulk deletion, single-row
+ *                 add/edit modals, CSV template download, and Excel/CSV bulk import.
+ * Parameters    : {Object} props - Component properties
+ *                 {Object} [props.schoolProfile={}] - Active school metadata (id, schoolName, schoolCode)
+ *                 {Array} [props.students=[]] - Array of enrolled student records
+ *                 {boolean} [props.loading=false] - Roster loading flag
+ *                 {Function} [props.onRefresh] - Callback invoked after roster mutations
+ *                 {Function} [props.onOpenSkillCompass] - Optional callback to open Skill Compass per student
+ *                 {Function} [props.onRegisterOlympiad] - Optional Olympiad registration prop
+ *                 {Function} [props.onNominatePride] - Optional Pride nomination prop
+ * Returns       : {JSX.Element} Rendered student management table, filter bar, toast, and modals
+ * Conditions    :
+ *   - Condition 1: Displays loading spinner when `loading` is true; otherwise renders filtered table
+ *   - Condition 2: Shows empty state prompt adapted to active search/gradeFilter values when `filteredStudents.length === 0`
+ *   - Condition 3: Renders Bulk Delete button only when `selectedIds.size > 0` and Skill Compass action only when `onOpenSkillCompass` is provided
+ * Side Effects  : Manages local React state, executes student CRUD/import API calls via child handlers, and reads `sessionStorage` (`technik_school_id`)
+ * ============================================================================
+ */
 export default function StudentManager({
   schoolProfile = {},
   students = [],
@@ -92,6 +116,23 @@ export default function StudentManager({
   const [excelFile, setExcelFile] = useState(null);
   const [isUploadingExcel, setIsUploadingExcel] = useState(false);
 
+  /**
+   * ============================================================================
+   * Function      : showToast
+   * Module / Part : StudentManager Inner Helper (StudentManager.jsx)
+   * Used In Pages : /schools (Schools.jsx -> StudentManager)
+   * Description   : Displays a transient feedback toast banner at the top-right
+   *                 of the viewport and automatically clears it after 4 seconds.
+   * Parameters    : {string} type - Notification type ('success' or 'error')
+   *                 {string} message - Human-readable status or error message
+   * Returns       : {void} Updates `toast` state
+   * Conditions    :
+   *   - Condition 1: Applies red background (`#ef4444`) when `type === 'error'` and green (`#10b981`) otherwise in JSX
+   *   - Condition 2: Schedules automatic dismissal after 4000ms regardless of toast type
+   *   - Condition 3: Overwrites any currently displayed toast message in state
+   * Side Effects  : Mutates `toast` state and registers a `setTimeout` timer (4000ms)
+   * ============================================================================
+   */
   const showToast = (type, message) => {
     setToast({ type, message });
     setTimeout(() => setToast(null), 4000);
@@ -117,6 +158,22 @@ export default function StudentManager({
   }, [students, search, gradeFilter, yearFilter]);
 
   // Selection Handlers
+  /**
+   * ============================================================================
+   * Function      : handleToggleSelectAll
+   * Module / Part : StudentManager Selection Handler (StudentManager.jsx)
+   * Used In Pages : /schools (Schools.jsx -> StudentManager)
+   * Description   : Toggles selection of all currently filtered students in the
+   *                 roster table for bulk operations.
+   * Parameters    : None (reads `selectedIds` and `filteredStudents` from component state/memo)
+   * Returns       : {void} Updates `selectedIds` Set state
+   * Conditions    :
+   *   - Condition 1: Clears `selectedIds` to an empty Set if `selectedIds.size === filteredStudents.length` and `filteredStudents.length > 0`
+   *   - Condition 2: Otherwise populates `selectedIds` with all `s.id` values from `filteredStudents`
+   *   - Condition 3: Only targets students matching current search, grade, and academic year filters
+   * Side Effects  : Mutates `selectedIds` React state
+   * ============================================================================
+   */
   const handleToggleSelectAll = () => {
     if (selectedIds.size === filteredStudents.length && filteredStudents.length > 0) {
       setSelectedIds(new Set());
@@ -125,6 +182,22 @@ export default function StudentManager({
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleToggleSelectOne
+   * Module / Part : StudentManager Selection Handler (StudentManager.jsx)
+   * Used In Pages : /schools (Schools.jsx -> StudentManager)
+   * Description   : Toggles selection state for a single student row identified
+   *                 by its unique ID inside `selectedIds`.
+   * Parameters    : {string|number} id - Unique identifier of the student row
+   * Returns       : {void} Updates `selectedIds` Set state via functional updater
+   * Conditions    :
+   *   - Condition 1: Creates a cloned `Set` from previous state to preserve immutability
+   *   - Condition 2: Removes `id` if `next.has(id)` is true
+   *   - Condition 3: Inserts `id` if not already present in the selection Set
+   * Side Effects  : Mutates `selectedIds` React state
+   * ============================================================================
+   */
   const handleToggleSelectOne = (id) => {
     setSelectedIds(prev => {
       const next = new Set(prev);
@@ -138,6 +211,22 @@ export default function StudentManager({
   };
 
   // Validation
+  /**
+   * ============================================================================
+   * Function      : validateForm
+   * Module / Part : StudentManager Form Validator (StudentManager.jsx)
+   * Used In Pages : /schools (Schools.jsx -> StudentManager)
+   * Description   : Validates required student fields and optional contact
+   *                 formats before submitting add or edit student mutations.
+   * Parameters    : None (reads `formData` state)
+   * Returns       : {boolean} True when `errs` has zero keys, false otherwise
+   * Conditions    :
+   *   - Condition 1: Requires non-empty trimmed `formData.studentName`, truthy `formData.grade`, and truthy `formData.gender`
+   *   - Condition 2: Validates `formData.parentMobile` (when provided) matches 10 digits after stripping spaces, `+`, and `-`
+   *   - Condition 3: Validates `formData.email` (when provided) matches standard email regex `/^[^\s@]+@[^\s@]+\.[^\s@]+$/`
+   * Side Effects  : Updates `formErrors` React state with field-level error messages
+   * ============================================================================
+   */
   const validateForm = () => {
     const errs = {};
     if (!formData.studentName.trim()) {
@@ -160,6 +249,22 @@ export default function StudentManager({
   };
 
   // Open Add Modal
+  /**
+   * ============================================================================
+   * Function      : handleOpenAddModal
+   * Module / Part : StudentManager Modal Handler (StudentManager.jsx)
+   * Used In Pages : /schools (Schools.jsx -> StudentManager)
+   * Description   : Resets the student form to `emptyForm`, clears validation
+   *                 errors, and opens the Add New Student modal.
+   * Parameters    : None (uses `emptyForm` template object)
+   * Returns       : {void} Updates modal and form state
+   * Conditions    :
+   *   - Condition 1: Resets `formData` to `emptyForm` with blank `id` so save submits as creation
+   *   - Condition 2: Clears any stale `formErrors` from prior modal interactions
+   *   - Condition 3: Sets `isAddModalOpen` to true
+   * Side Effects  : Updates `formData`, `formErrors`, and `isAddModalOpen` React state
+   * ============================================================================
+   */
   const handleOpenAddModal = () => {
     setFormData(emptyForm);
     setFormErrors({});
@@ -167,6 +272,22 @@ export default function StudentManager({
   };
 
   // Open Edit Modal
+  /**
+   * ============================================================================
+   * Function      : handleOpenEditModal
+   * Module / Part : StudentManager Modal Handler (StudentManager.jsx)
+   * Used In Pages : /schools (Schools.jsx -> StudentManager)
+   * Description   : Populates the student form with an existing student's data,
+   *                 clears prior validation errors, and opens the Edit Student modal.
+   * Parameters    : {Object} st - Selected student record from `filteredStudents`
+   * Returns       : {void} Updates form, error, and edit modal visibility state
+   * Conditions    :
+   *   - Condition 1: Falls back `studentName` to `st.name || ''` and `academicYear` to `st.year || '2026-2027'`
+   *   - Condition 2: Defaults `grade`, `section`, and `gender` to `'Grade 4'`, `'A'`, and `'Male'` when missing
+   *   - Condition 3: Clears `formErrors` and sets `isEditModalOpen` to true
+   * Side Effects  : Updates `formData`, `formErrors`, and `isEditModalOpen` React state
+   * ============================================================================
+   */
   const handleOpenEditModal = (st) => {
     setFormData({
       id: st.id,
@@ -188,6 +309,22 @@ export default function StudentManager({
   };
 
   // Save Single Student (Add or Edit)
+  /**
+   * ============================================================================
+   * Function      : handleSaveStudent
+   * Module / Part : StudentManager Submit Handler (StudentManager.jsx)
+   * Used In Pages : /schools (Schools.jsx -> StudentManager)
+   * Description   : Validates the student form and dispatches either an update
+   *                 or creation API request, then refreshes the parent roster.
+   * Parameters    : {Event} e - Form submission event
+   * Returns       : {Promise<void>} Resolves after API save, toast notification, and optional refresh
+   * Conditions    :
+   *   - Condition 1: Prevents default form submit and aborts early if `validateForm()` returns false
+   *   - Condition 2: Calls `updateSchoolStudentApi` when `formData.id` is truthy; otherwise calls `createSchoolStudentApi`
+   *   - Condition 3: Catches API errors to display an error toast and always resets `isSubmitting` in `finally`
+   * Side Effects  : Network API calls (`updateSchoolStudentApi` / `createSchoolStudentApi`), reads `sessionStorage.getItem('technik_school_id')`, invokes `onRefresh` and `showToast`
+   * ============================================================================
+   */
   const handleSaveStudent = async (e) => {
     e.preventDefault();
     if (!validateForm()) return;
@@ -222,6 +359,22 @@ export default function StudentManager({
   };
 
   // Delete Single Student
+  /**
+   * ============================================================================
+   * Function      : handleDeleteOne
+   * Module / Part : StudentManager Delete Handler (StudentManager.jsx)
+   * Used In Pages : /schools (Schools.jsx -> StudentManager)
+   * Description   : Prompts for confirmation and deletes a single student record
+   *                 from the school roster, updating selection state and refreshing.
+   * Parameters    : {Object} st - Student record targeted for deletion
+   * Returns       : {Promise<void>} Resolves once deletion and optional roster refresh complete
+   * Conditions    :
+   *   - Condition 1: Aborts immediately if `window.confirm` is cancelled by the user
+   *   - Condition 2: Removes `st.id` from `selectedIds` Set after successful API deletion
+   *   - Condition 3: Invokes `onRefresh()` if provided, or displays an error toast if the API throws
+   * Side Effects  : Browser `window.confirm` dialog, API call (`deleteSchoolStudentApi`), `selectedIds` state update, `showToast`, and optional `onRefresh`
+   * ============================================================================
+   */
   const handleDeleteOne = async (st) => {
     const confirmName = window.confirm(`Are you sure you want to delete "${st.studentName || st.name}" from your school roster?`);
     if (!confirmName) return;
@@ -241,6 +394,22 @@ export default function StudentManager({
   };
 
   // Bulk Delete
+  /**
+   * ============================================================================
+   * Function      : handleBulkDelete
+   * Module / Part : StudentManager Bulk Action Handler (StudentManager.jsx)
+   * Used In Pages : /schools (Schools.jsx -> StudentManager)
+   * Description   : Confirms and permanently deletes all currently selected
+   *                 students in a single bulk API request.
+   * Parameters    : None (reads `selectedIds` Set from component state)
+   * Returns       : {Promise<void>} Resolves after bulk deletion and roster refresh
+   * Conditions    :
+   *   - Condition 1: Returns early when `selectedIds.size === 0`
+   *   - Condition 2: Aborts if the user cancels the `window.confirm` confirmation prompt
+   *   - Condition 3: Clears `selectedIds` and refreshes roster on success; shows error toast on failure
+   * Side Effects  : Browser `window.confirm` dialog, API call (`bulkDeleteSchoolStudentsApi`), `selectedIds` reset, `showToast`, and optional `onRefresh`
+   * ============================================================================
+   */
   const handleBulkDelete = async () => {
     const count = selectedIds.size;
     if (count === 0) return;
@@ -260,6 +429,22 @@ export default function StudentManager({
   };
 
   // Excel / CSV Upload Handler
+  /**
+   * ============================================================================
+   * Function      : handleUploadExcel
+   * Module / Part : StudentManager Import Handler (StudentManager.jsx)
+   * Used In Pages : /schools (Schools.jsx -> StudentManager)
+   * Description   : Uploads a selected Excel (.xlsx/.xls) or CSV roster file via
+   *                 multipart FormData to bulk-import or update school students.
+   * Parameters    : {Event} e - Form submission event from the Excel import modal
+   * Returns       : {Promise<void>} Resolves after import completes and upload state resets
+   * Conditions    :
+   *   - Condition 1: Prevents default submit and shows error toast if `excelFile` is null
+   *   - Condition 2: Appends `schoolId` from `schoolProfile.id` or `sessionStorage` when non-empty
+   *   - Condition 3: Closes modal, resets `excelFile` to null, triggers `onRefresh`, and resets `isUploadingExcel` in `finally`
+   * Side Effects  : Multipart API call (`uploadSchoolStudentsExcelApi`), reads `sessionStorage.getItem('technik_school_id')`, mutates modal/upload state, invokes `showToast` and `onRefresh`
+   * ============================================================================
+   */
   const handleUploadExcel = async (e) => {
     e.preventDefault();
     if (!excelFile) {
@@ -287,6 +472,22 @@ export default function StudentManager({
   };
 
   // Download Sample CSV
+  /**
+   * ============================================================================
+   * Function      : handleDownloadSampleCsv
+   * Module / Part : StudentManager Export Helper (StudentManager.jsx)
+   * Used In Pages : /schools (Schools.jsx -> StudentManager)
+   * Description   : Generates a sample CSV template containing expected student
+   *                 roster headers and two example rows, then triggers browser download.
+   * Parameters    : None
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Includes CSV columns for Student Name, Roll Number, Grade, Section, Gender, Father Name, Mother Name, Parent Mobile, Email, and Academic Year
+   *   - Condition 2: Creates a UTF-8 CSV `Blob` and object URL for download
+   *   - Condition 3: Appends and immediately removes the temporary anchor element after clicking
+   * Side Effects  : Creates an object URL via `URL.createObjectURL`, temporarily mutates `document.body`, and triggers a file download (`technik_student_roster_template.csv`)
+   * ============================================================================
+   */
   const handleDownloadSampleCsv = () => {
     const headers = 'Student Name,Roll Number,Grade,Section,Gender,Father Name,Mother Name,Parent Mobile,Email,Academic Year\n';
     const sample1 = 'Aarav Sharma,101,Grade 4,A,Male,Ramesh Sharma,Sunita Sharma,9876543210,aarav.parent@example.com,2026-2027\n';

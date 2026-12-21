@@ -39,6 +39,21 @@ import {
 } from '../services/api';
 import AcademicIntelligenceWorkspace from './AcademicIntelligenceWorkspace';
 
+/**
+ * ============================================================================
+ * Function      : AcademicAssessmentEvaluation
+ * Module / Part : AcademicAssessmentEvaluation Component
+ * Used In Pages : /schools (Schools.jsx)
+ * Description   : School portal component for managing academic assessments, AI-scraped question papers, 6-property answer sheet evaluation grids, and student promote/debar workflows.
+ * Parameters    : Props { schoolProfile, enrolledStudents = [] } and internal React state hooks
+ * Returns       : Rendered JSX for either AcademicIntelligenceWorkspace (v2) or legacy V1 assessment views and modals
+ * Conditions    :
+ *   - Condition 1: Renders AcademicIntelligenceWorkspace when platformMode === 'v2', otherwise legacy V1 UI
+ *   - Condition 2: Switches sub-views between 'list', 'create', and 'detail' (requires activeAssessment)
+ *   - Condition 3: Conditionally renders loading spinners, empty states, grading modal, and promote/debar modal
+ * Side Effects  : Fetches school assessments on schoolProfile?.id change and executes assessment CRUD/evaluation API calls
+ * ============================================================================
+ */
 export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledStudents = [] }) {
   const [platformMode, setPlatformMode] = useState('v2');
   // Navigation / sub-view state: 'list' | 'create' | 'detail'
@@ -92,6 +107,21 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
   }, [enrolledStudents]);
 
   // Load assessments for current school
+  /**
+   * ============================================================================
+   * Function      : fetchAssessments
+   * Module / Part : AcademicAssessmentEvaluation Component Helper
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx)
+   * Description   : Loads the list of academic assessments associated with the current school profile.
+   * Parameters    : None (reads schoolProfile?.id from component scope)
+   * Returns       : Promise<void> updating assessments and loadingAssessments state
+   * Conditions    :
+   *   - Condition 1: Falls back to empty string if schoolProfile?.id is undefined
+   *   - Condition 2: Updates assessments state only when res && res.assessments is present
+   *   - Condition 3: Logs errors to console and clears loadingAssessments in finally block
+   * Side Effects  : Calls getAcademicAssessmentsApi, updates React state, logs to console.error on failure
+   * ============================================================================
+   */
   const fetchAssessments = async () => {
     try {
       setLoadingAssessments(true);
@@ -111,6 +141,21 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
   }, [schoolProfile?.id]);
 
   // Load student evaluations for selected assessment
+  /**
+   * ============================================================================
+   * Function      : fetchStudentsForAssessment
+   * Module / Part : AcademicAssessmentEvaluation Component Helper
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx)
+   * Description   : Fetches mapped student evaluation records for a specific assessment filtered by status.
+   * Parameters    : asmId (string | number), statusFilter (from component state)
+   * Returns       : Promise<void> updating assessmentStudents and loadingStudents state
+   * Conditions    :
+   *   - Condition 1: Passes asmId and current statusFilter to getAssessmentStudentsApi
+   *   - Condition 2: Updates assessmentStudents state only when res && res.students is returned
+   *   - Condition 3: Logs errors to console and resets loadingStudents to false in finally block
+   * Side Effects  : Calls getAssessmentStudentsApi, updates React state, logs to console.error on failure
+   * ============================================================================
+   */
   const fetchStudentsForAssessment = async (asmId) => {
     try {
       setLoadingStudents(true);
@@ -126,6 +171,21 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
   };
 
   // Open detail view
+  /**
+   * ============================================================================
+   * Function      : handleOpenAssessment
+   * Module / Part : AcademicAssessmentEvaluation Event Handler
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx)
+   * Description   : Opens the detail evaluation grid view for the selected academic assessment.
+   * Parameters    : asm (assessment object with id and metadata)
+   * Returns       : void (transitions view state and triggers student list loading)
+   * Conditions    :
+   *   - Condition 1: Stores selected assessment in activeAssessment and sets view to 'detail'
+   *   - Condition 2: Resets selectedStudentIds to an empty array before loading new records
+   *   - Condition 3: Triggers fetchStudentsForAssessment with asm.id
+   * Side Effects  : Updates activeAssessment, view, and selectedStudentIds state; triggers API fetch
+   * ============================================================================
+   */
   const handleOpenAssessment = (asm) => {
     setActiveAssessment(asm);
     setView('detail');
@@ -134,6 +194,21 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
   };
 
   // File selection & strict .doc / .docx check
+  /**
+   * ============================================================================
+   * Function      : handleFileChange
+   * Module / Part : AcademicAssessmentEvaluation Event Handler
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx)
+   * Description   : Validates the selected question paper Word document for extension and file size limits.
+   * Parameters    : e (React file input ChangeEvent)
+   * Returns       : void (updates selectedFile or fileError state)
+   * Conditions    :
+   *   - Condition 1: Returns early if no file is selected in e.target.files
+   *   - Condition 2: Rejects files whose lowercase filename does not end with .doc or .docx
+   *   - Condition 3: Rejects files larger than 25MB (25 * 1024 * 1024 bytes) and clears selectedFile
+   * Side Effects  : Updates fileError and selectedFile React state
+   * ============================================================================
+   */
   const handleFileChange = (e) => {
     setFileError('');
     const file = e.target.files && e.target.files[0];
@@ -155,6 +230,21 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
   };
 
   // Handle Assessment Creation with AI Scrape
+  /**
+   * ============================================================================
+   * Function      : handleCreateAssessment
+   * Module / Part : AcademicAssessmentEvaluation Event Handler
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx)
+   * Description   : Validates form inputs, uploads the question paper Word document via FormData, and triggers AI scraping and student mapping.
+   * Parameters    : e (React FormEvent); reads examName, targetClass, examDate, selectedFile, schoolProfile
+   * Returns       : Promise<void> updating creation status, summary, and assessment list
+   * Conditions    :
+   *   - Condition 1: Requires non-empty examName.trim(), targetClass.trim(), and selectedFile before API submission
+   *   - Condition 2: Appends schoolProfile.id to FormData only when available; checks res && res.success
+   *   - Condition 3: Displays res?.error or caught err.message in createError and clears isSubmitting
+   * Side Effects  : Calls e.preventDefault(), createAcademicAssessmentApi, fetchAssessments(), and updates form state
+   * ============================================================================
+   */
   const handleCreateAssessment = async (e) => {
     e.preventDefault();
     setCreateError('');
@@ -203,6 +293,21 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
   };
 
   // Open Grading Drawer with 6-Property Grid
+  /**
+   * ============================================================================
+   * Function      : handleOpenGrading
+   * Module / Part : AcademicAssessmentEvaluation Event Handler
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx)
+   * Description   : Initializes and opens the 6-property answer sheet evaluation grid modal for a student.
+   * Parameters    : student (mapped student record); reads activeAssessment from state
+   * Returns       : void (populates gradingStudent, gradingGrid, and evaluatorNotes state)
+   * Conditions    :
+   *   - Condition 1: Deep-clones student.grid_data when it is a non-empty array
+   *   - Condition 2: Generates initial grid rows from activeAssessment.questions when student has no saved grid_data
+   *   - Condition 3: Defaults evaluatorNotes to student.evaluator_notes || '' and clears evalSuccessMsg
+   * Side Effects  : Updates gradingStudent, evaluatorNotes, evalSuccessMsg, and gradingGrid state
+   * ============================================================================
+   */
   const handleOpenGrading = (student) => {
     setGradingStudent(student);
     setEvaluatorNotes(student.evaluator_notes || '');
@@ -231,6 +336,21 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
   };
 
   // Update mark for a specific question in grid
+  /**
+   * ============================================================================
+   * Function      : handleAnswerMarkChange
+   * Module / Part : AcademicAssessmentEvaluation Event Handler
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx)
+   * Description   : Updates and clamps the awarded answer mark for a specific question row in the grading grid.
+   * Parameters    : index (number row index), value (string | number entered mark); reads gradingGrid
+   * Returns       : void (updates gradingGrid state)
+   * Conditions    :
+   *   - Condition 1: Parses numeric input via parseFloat and converts NaN values to 0
+   *   - Condition 2: Clamps negative marks up to 0
+   *   - Condition 3: Caps awarded mark at row.question_allocated_mark
+   * Side Effects  : Updates gradingGrid React state with the clamped answer_mark value
+   * ============================================================================
+   */
   const handleAnswerMarkChange = (index, value) => {
     const updated = [...gradingGrid];
     const row = updated[index];
@@ -259,6 +379,21 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
   }, [liveScoredTotal, liveMaxTotal]);
 
   // Save student evaluation
+  /**
+   * ============================================================================
+   * Function      : handleSaveEvaluation
+   * Module / Part : AcademicAssessmentEvaluation Event Handler
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx)
+   * Description   : Submits the student's evaluated answer grid and notes to the backend and updates the local student table.
+   * Parameters    : None (reads gradingStudent, activeAssessment, gradingGrid, evaluatorNotes)
+   * Returns       : Promise<void> persisting evaluation and closing the modal after confirmation
+   * Conditions    :
+   *   - Condition 1: Returns early if !gradingStudent || !activeAssessment
+   *   - Condition 2: On res && res.success, updates matching student in assessmentStudents to 'Evaluated'
+   *   - Condition 3: Catches API errors, clears isSavingEvaluation, and shows browser alert with error message
+   * Side Effects  : Calls evaluateStudentAssessmentApi, sets a 1200ms setTimeout to close modal, calls alert on failure
+   * ============================================================================
+   */
   const handleSaveEvaluation = async () => {
     if (!gradingStudent || !activeAssessment) return;
     try {
@@ -298,6 +433,21 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
   };
 
   // Open Promote / Debar Modal
+  /**
+   * ============================================================================
+   * Function      : handleOpenActionModal
+   * Module / Part : AcademicAssessmentEvaluation Event Handler
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx)
+   * Description   : Opens the promotion or debarment confirmation modal and resets its form fields.
+   * Parameters    : student (target student object), type ('promote' | 'debar')
+   * Returns       : void (updates modal target and clears prior form inputs)
+   * Conditions    :
+   *   - Condition 1: Sets actionStudent and actionType ('promote' or 'debar')
+   *   - Condition 2: Resets debarReason, nextGradeValue, and actionRemarks to empty strings
+   *   - Condition 3: Resets promoteNextGrade flag to false
+   * Side Effects  : Updates action modal React state variables
+   * ============================================================================
+   */
   const handleOpenActionModal = (student, type) => {
     setActionStudent(student);
     setActionType(type);
@@ -308,6 +458,21 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
   };
 
   // Confirm Promote or Debar
+  /**
+   * ============================================================================
+   * Function      : handleConfirmAction
+   * Module / Part : AcademicAssessmentEvaluation Event Handler
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx)
+   * Description   : Executes the confirmed promote or debar action against the backend and updates the local student row.
+   * Parameters    : None (reads actionStudent, activeAssessment, actionType, debarReason, promoteNextGrade, nextGradeValue, actionRemarks)
+   * Returns       : Promise<void> updating student status and closing the action modal
+   * Conditions    :
+   *   - Condition 1: Returns early if !actionStudent || !activeAssessment
+   *   - Condition 2: Branches between 'promote' and 'debar'; requires non-empty debarReason.trim() for 'debar'
+   *   - Condition 3: Updates matching student in assessmentStudents when res && res.success; alerts on error
+   * Side Effects  : Calls promoteStudentAssessmentApi or debarStudentAssessmentApi, invokes alert on error, updates state
+   * ============================================================================
+   */
   const handleConfirmAction = async () => {
     if (!actionStudent || !activeAssessment) return;
     setIsPerformingAction(true);
@@ -357,6 +522,21 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
   };
 
   // Batch Promote / Debar
+  /**
+   * ============================================================================
+   * Function      : handleBatchAction
+   * Module / Part : AcademicAssessmentEvaluation Event Handler
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx)
+   * Description   : Performs a confirmed batch promote or debar operation across all currently selected students.
+   * Parameters    : action ('promote' | 'debar'); reads selectedStudentIds and activeAssessment
+   * Returns       : Promise<void> applying batch status updates and refreshing the student list
+   * Conditions    :
+   *   - Condition 1: Alerts and returns early if selectedStudentIds.length === 0
+   *   - Condition 2: Prompts user confirmation via window.confirm and requests debar reason via prompt when action === 'debar'
+   *   - Condition 3: On res && res.success, alerts res.message, reloads students, and clears selectedStudentIds
+   * Side Effects  : Calls window.confirm, prompt, alert, batchActionAssessmentApi, and fetchStudentsForAssessment
+   * ============================================================================
+   */
   const handleBatchAction = async (action) => {
     if (selectedStudentIds.length === 0) {
       alert('Please select at least one student.');
@@ -386,6 +566,21 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
   };
 
   // Export Grid to CSV
+  /**
+   * ============================================================================
+   * Function      : handleExportCSV
+   * Module / Part : AcademicAssessmentEvaluation Event Handler
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx)
+   * Description   : Builds a CSV export of all mapped student evaluation grids and triggers a browser file download.
+   * Parameters    : None (reads assessmentStudents and activeAssessment from component scope)
+   * Returns       : void (generates CSV data URI and initiates download)
+   * Conditions    :
+   *   - Condition 1: Alerts and returns early if !assessmentStudents || assessmentStudents.length === 0
+   *   - Condition 2: Emits a single placeholder row ('-') when a student's grid_data array is empty
+   *   - Condition 3: Emits one row per question entry when student.grid_data is populated
+   * Side Effects  : Calls alert on empty data, creates/appends/clicks/removes a temporary anchor element in document.body
+   * ============================================================================
+   */
   const handleExportCSV = () => {
     if (!assessmentStudents || assessmentStudents.length === 0) {
       alert('No student evaluation records to export.');
@@ -462,6 +657,21 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
   };
 
   // Delete Assessment
+  /**
+   * ============================================================================
+   * Function      : handleDeleteAssessment
+   * Module / Part : AcademicAssessmentEvaluation Event Handler
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx)
+   * Description   : Deletes an academic assessment and its evaluations after user confirmation.
+   * Parameters    : asmId (string | number assessment ID), e (React MouseEvent)
+   * Returns       : Promise<void> removing the deleted assessment from local state
+   * Conditions    :
+   *   - Condition 1: Calls e.stopPropagation() so clicking delete does not open the assessment card
+   *   - Condition 2: Aborts deletion if user declines window.confirm
+   *   - Condition 3: Removes item from assessments on res && res.success and resets view to 'list' if active
+   * Side Effects  : Calls e.stopPropagation(), window.confirm, deleteAcademicAssessmentApi, alert on error, updates state
+   * ============================================================================
+   */
   const handleDeleteAssessment = async (asmId, e) => {
     e.stopPropagation();
     if (!window.confirm('Are you sure you want to delete this assessment and all student evaluations?')) return;

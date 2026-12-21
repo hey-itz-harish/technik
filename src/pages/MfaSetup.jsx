@@ -11,6 +11,22 @@ import {
   ExternalLink
 } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : MfaSetup
+ * Module / Part : Microsoft Authenticator MFA Setup Page Component
+ * Used In Pages : /mfa-setup (App.jsx)
+ * Description   : Displays a QR code and setup instructions for newly activated
+ *                 schools to bind Microsoft Authenticator via a 6-digit TOTP code.
+ * Parameters    : None (reads location.state email, schoolName, and mfaSetupToken)
+ * Returns       : {JSX.Element} Guard card if unactivated, setup wizard, or MFA-enabled confirmation view
+ * Conditions    :
+ *   - Condition 1: Renders an activation-required guard view if schoolEmail or mfaSetupToken is missing
+ *   - Condition 2: Generates qrSrc via getMfaSetupQrSrc only when both schoolEmail and mfaSetupToken exist
+ *   - Condition 3: Switches from setup form to success confirmation card once isVerified becomes true
+ * Side Effects  : Fetches QR image from backend URL, calls verifyMfaSetupApi, and navigates to /login
+ * ============================================================================
+ */
 export default function MfaSetup() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -29,6 +45,23 @@ export default function MfaSetup() {
 
   const qrSrc = schoolEmail && mfaSetupToken ? getMfaSetupQrSrc(schoolEmail, mfaSetupToken) : '';
 
+  /**
+   * ============================================================================
+   * Function      : handleOtpChange
+   * Module / Part : MFA Setup OTP Digit Input Handler
+   * Used In Pages : /mfa-setup (MfaSetup.jsx)
+   * Description   : Updates a single digit in the 6-digit authenticator code
+   *                 state and moves focus to the next input box automatically.
+   * Parameters    : {number} index - Zero-based OTP box index (0..5)
+   *                 {string} value - Input value from the change event
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Ignores non-digit inputs using /^\d*$/ regex check
+   *   - Condition 2: Keeps only the final character (value.slice(-1)) and clears errorMessage
+   *   - Condition 3: Focuses inputRefs.current[index + 1] when a digit is entered and index < 5
+   * Side Effects  : Updates otp and errorMessage state; shifts DOM focus via inputRefs
+   * ============================================================================
+   */
   const handleOtpChange = (index, value) => {
     if (!/^\d*$/.test(value)) return;
     const newOtp = [...otp];
@@ -41,12 +74,45 @@ export default function MfaSetup() {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleKeyDown
+   * Module / Part : MFA Setup OTP Backspace Navigation Handler
+   * Used In Pages : /mfa-setup (MfaSetup.jsx)
+   * Description   : Returns focus to the preceding OTP input box when Backspace
+   *                 is pressed on an empty digit box.
+   * Parameters    : {number} index - Zero-based OTP box index (0..5)
+   *                 {React.KeyboardEvent} e - Keyboard event on the OTP input
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Checks whether e.key === 'Backspace'
+   *   - Condition 2: Checks that otp[index] is currently empty
+   *   - Condition 3: Checks index > 0 before focusing inputRefs.current[index - 1]
+   * Side Effects  : Shifts DOM focus to the previous OTP input element
+   * ============================================================================
+   */
   const handleKeyDown = (index, e) => {
     if (e.key === 'Backspace' && !otp[index] && index > 0) {
       inputRefs.current[index - 1]?.focus();
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleVerifySubmit
+   * Module / Part : MFA Setup Verification Submit Handler
+   * Used In Pages : /mfa-setup (MfaSetup.jsx)
+   * Description   : Validates the 6-digit Microsoft Authenticator code and
+   *                 submits it with the activation setup token to enable MFA.
+   * Parameters    : {React.FormEvent} e - Form submit event
+   * Returns       : {Promise<void>} Sets isVerified to true on success or displays errorMessage
+   * Conditions    :
+   *   - Condition 1: Joins otp digits and rejects codes shorter than 6 digits with an inline error
+   *   - Condition 2: Calls verifyMfaSetupApi with email, code, and actToken: mfaSetupToken
+   *   - Condition 3: Resets isVerifying and sets isVerified=true on success, or sets errorMessage on failure
+   * Side Effects  : Sends MFA setup verification API request and updates isVerifying, isVerified, and errorMessage
+   * ============================================================================
+   */
   const handleVerifySubmit = async (e) => {
     e.preventDefault();
     const enteredCode = otp.join('');
@@ -69,6 +135,22 @@ export default function MfaSetup() {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleSkip
+   * Module / Part : MFA Setup Skip Handler
+   * Used In Pages : /mfa-setup (MfaSetup.jsx)
+   * Description   : Skips optional Microsoft Authenticator enrollment and
+   *                 redirects the coordinator directly to the login page.
+   * Parameters    : None (reads schoolEmail from component scope)
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Always permits skipping since email OTP remains available
+   *   - Condition 2: Preserves schoolEmail inside router navigation state
+   *   - Condition 3: Redirects to /login route without mutating MFA backend state
+   * Side Effects  : Navigates to /login via React Router navigate
+   * ============================================================================
+   */
   const handleSkip = () => {
     navigate('/login', { state: { email: schoolEmail } });
   };

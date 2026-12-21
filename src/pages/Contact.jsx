@@ -25,6 +25,23 @@ import {
   AlertCircle
 } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : Contact
+ * Module / Part : Contact Page Component (src/pages/Contact.jsx)
+ * Used In Pages : Route "/contact" (App.jsx)
+ * Description   : Renders the Contact Us page featuring contact channels,
+ *                 validated enquiry submission form with URL subject prefill,
+ *                 embedded headquarters map, and quick FAQ accordion section.
+ * Parameters    : None (uses useSearchParams, formRef, formData, fieldErrors, submitted, isSubmitting, serverError, openFaq)
+ * Returns       : JSX.Element - Full Contact page layout
+ * Conditions    :
+ *   - Condition 1: Prefills subject from URL query param ?subject=... via useEffect on searchParams changes
+ *   - Condition 2: Switches form view to thank-you confirmation screen when submitted is true
+ *   - Condition 3: Displays serverError banner when API submission fails and expands matching FAQ item when openFaq === idx
+ * Side Effects  : Reads URL query params, submits enquiries via submitContactEnquiryApi, and updates component state
+ * ============================================================================
+ */
 export default function Contact() {
   const [searchParams] = useSearchParams();
   const formRef = useRef(null);
@@ -50,6 +67,22 @@ export default function Contact() {
     }
   }, [searchParams]);
 
+  /**
+   * ============================================================================
+   * Function      : handleQuickEnquiry
+   * Module / Part : Quick Enquiry Subject Helper (src/pages/Contact.jsx)
+   * Used In Pages : Route "/contact" within Contact component scope
+   * Description   : Sets the enquiry form subject to a chosen topic, clears any
+   *                 subject validation error, and smoothly scrolls to the form.
+   * Parameters    : subj (string) - Selected enquiry subject string
+   * Returns       : void - Updates formData.subject and scrolls formRef into view
+   * Conditions    :
+   *   - Condition 1: Merges new subject into existing formData state using functional setter
+   *   - Condition 2: Invokes clearFieldError('subject') to clear stale validation feedback
+   *   - Condition 3: Only calls scrollIntoView when formRef.current is mounted
+   * Side Effects  : Updates formData/fieldErrors state and triggers smooth DOM scroll
+   * ============================================================================
+   */
   const handleQuickEnquiry = (subj) => {
     setFormData(prev => ({ ...prev, subject: subj }));
     clearFieldError('subject');
@@ -58,6 +91,22 @@ export default function Contact() {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : clearFieldError
+   * Module / Part : Form Field Error Clear Helper (src/pages/Contact.jsx)
+   * Used In Pages : Route "/contact" inside Contact form input handlers
+   * Description   : Removes the validation error message for a specific form
+   *                 field key once the user edits that field.
+   * Parameters    : key (string) - Field identifier ('name', 'email', 'subject', 'message')
+   * Returns       : void - Updates fieldErrors state if key exists
+   * Conditions    :
+   *   - Condition 1: Guards update with if (fieldErrors[key]) to avoid unnecessary re-renders
+   *   - Condition 2: Clones previous fieldErrors object and deletes only the specified key
+   *   - Condition 3: Preserves validation errors on all other untouched invalid fields
+   * Side Effects  : Updates fieldErrors component state
+   * ============================================================================
+   */
   const clearFieldError = (key) => {
     if (fieldErrors[key]) {
       setFieldErrors(prev => {
@@ -71,10 +120,42 @@ export default function Contact() {
   // Accordion open/close state
   const [openFaq, setOpenFaq] = useState(null);
 
+  /**
+   * ============================================================================
+   * Function      : toggleFaq
+   * Module / Part : Contact FAQ Accordion Toggle Handler (src/pages/Contact.jsx)
+   * Used In Pages : Route "/contact" inside Contact FAQ grid cards
+   * Description   : Toggles expansion of a quick FAQ card by index, closing it
+   *                 if already expanded or opening the newly clicked question.
+   * Parameters    : index (number) - Zero-based index of the FAQ item in faqs array
+   * Returns       : void - Updates openFaq state
+   * Conditions    :
+   *   - Condition 1: Sets openFaq to null when openFaq === index
+   *   - Condition 2: Sets openFaq to index when a closed FAQ card is clicked
+   *   - Condition 3: Controls active border highlight and answer visibility in JSX
+   * Side Effects  : Updates openFaq component state
+   * ============================================================================
+   */
   const toggleFaq = (index) => {
     setOpenFaq(openFaq === index ? null : index);
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleSubmit
+   * Module / Part : Contact Form Submission Handler (src/pages/Contact.jsx)
+   * Used In Pages : Route "/contact" on Contact form onSubmit event
+   * Description   : Validates required contact form fields (name, email format,
+   *                 subject, message) and submits trimmed enquiry payload to backend API.
+   * Parameters    : e (React.FormEvent<HTMLFormElement>) - Form submit event
+   * Returns       : Promise<void> - Updates fieldErrors, isSubmitting, submitted, or serverError
+   * Conditions    :
+   *   - Condition 1: Validates non-empty name, subject, message and regex-matched email; aborts submit if Object.keys(errs).length > 0
+   *   - Condition 2: Sets submitted = true on successful submitContactEnquiryApi completion
+   *   - Condition 3: Catches API errors to populate serverError with fallback support message and resets isSubmitting in finally
+   * Side Effects  : Prevents default form reload, calls submitContactEnquiryApi, and updates form status state
+   * ============================================================================
+   */
   const handleSubmit = async (e) => {
     e.preventDefault();
     setServerError('');

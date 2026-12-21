@@ -77,6 +77,27 @@ const btnSecondary = {
   cursor: 'pointer'
 };
 
+/**
+ * ============================================================================
+ * Function      : AcademicIntelligenceWorkspace
+ * Module / Part : School Portal Component (AcademicIntelligenceWorkspace.jsx)
+ * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx -> AcademicIntelligenceWorkspace)
+ * Description   : Multi-stage workspace for school academic structure setup,
+ *                 AI-assisted examination creation & verification, syllabus topic
+ *                 mapping, student grid sheet generation/downloads, bulk evaluation
+ *                 uploads with manual audit correction, 9-layer batch monitoring,
+ *                 and Class/Teacher/Principal/Student intelligence reports.
+ * Parameters    : {Object} props - Component properties
+ *                 {Object} [props.schoolProfile] - Active school profile metadata
+ *                 {Array} [props.enrolledStudents=[]] - Enrolled school students list for manual evaluation mapping
+ * Returns       : {JSX.Element} Rendered academic intelligence workspace across 7 stage tabs and correction modal
+ * Conditions    :
+ *   - Condition 1: Renders stage-specific panels controlled by `stageTab` (`examinations`, `grids`, `uploads`, `queue`, `class-teacher`, `principal`, `student-report`)
+ *   - Condition 2: Conditionally renders School Structure setup bar (`showSetupBar`), verification editor (`editableExam && examDetail`), and audit correction modal (`correctModalEval`)
+ *   - Condition 3: Polls batch status every 3000ms while `batchData?.batch?.status` is `QUEUED`, `PROCESSING`, or `RETRYING`
+ * Side Effects  : Performs multiple academic intelligence API calls on mount/tab switches and manages polling interval timers
+ * ============================================================================
+ */
 export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledStudents = [] }) {
   const [stageTab, setStageTab] = useState('examinations');
   const [structure, setStructure] = useState({ school: {}, academic_years: [], classes: [], teachers: [] });
@@ -132,6 +153,23 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState({ type: '', text: '' });
 
+  /**
+   * ============================================================================
+   * Function      : notify
+   * Module / Part : AcademicIntelligenceWorkspace Notification Helper (AcademicIntelligenceWorkspace.jsx)
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx -> AcademicIntelligenceWorkspace)
+   * Description   : Displays an inline status banner for success or error messages
+   *                 and auto-clears success notifications after 6 seconds.
+   * Parameters    : {string} type - Banner severity ('success' or 'error')
+   *                 {string} text - Message text to display in the banner
+   * Returns       : {void} Updates `banner` state
+   * Conditions    :
+   *   - Condition 1: Sets `banner` immediately with `{ type, text }`
+   *   - Condition 2: Schedules a 6000ms timeout to clear `banner` only when `type === 'success'`
+   *   - Condition 3: Leaves error banners visible until replaced or cleared
+   * Side Effects  : Updates `banner` React state and registers a `setTimeout` timer for success banners
+   * ============================================================================
+   */
   const notify = (type, text) => {
     setBanner({ type, text });
     if (type === 'success') {
@@ -139,6 +177,23 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : loadBaseData
+   * Module / Part : AcademicIntelligenceWorkspace Data Loader (AcademicIntelligenceWorkspace.jsx)
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx -> AcademicIntelligenceWorkspace)
+   * Description   : Fetches the school's academic structure (years, classes, teachers)
+   *                 and examination list in parallel, auto-selecting the first exam
+   *                 if none is currently selected.
+   * Parameters    : None (depends on `selectedExamId` via `useCallback`)
+   * Returns       : {Promise<void>} Resolves after updating `structure`, `examinations`, and optionally `selectedExamId`
+   * Conditions    :
+   *   - Condition 1: Updates `structure` only when `sRes?.success` is truthy
+   *   - Condition 2: Auto-sets `selectedExamId` to the first exam when `!selectedExamId` and `eRes.examinations?.length > 0`
+   *   - Condition 3: Catches errors and surfaces them via `notify('error', ...)`
+   * Side Effects  : Calls `getAcademicIntelStructureApi` and `listIntelExaminationsApi`; updates component state
+   * ============================================================================
+   */
   const loadBaseData = useCallback(async () => {
     try {
       const [sRes, eRes] = await Promise.all([
@@ -161,6 +216,22 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
     loadBaseData();
   }, [loadBaseData]);
 
+  /**
+   * ============================================================================
+   * Function      : loadSelectedExamData
+   * Module / Part : AcademicIntelligenceWorkspace Data Loader (AcademicIntelligenceWorkspace.jsx)
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx -> AcademicIntelligenceWorkspace)
+   * Description   : Loads full details, questions, topic mappings, generated grid
+   *                 sheets, evaluations, and answer sheets for a given examination.
+   * Parameters    : {string} examId - Selected examination identifier
+   * Returns       : {Promise<void>} Resolves after populating exam editor, mappings, grids, and evaluations state
+   * Conditions    :
+   *   - Condition 1: Returns early if `examId` is falsy
+   *   - Condition 2: Sets `activeBatchId` to the first batch ID when `detail.batches?.length > 0` and `!activeBatchId`
+   *   - Condition 3: Falls back gracefully to empty arrays for grids/evaluations if secondary fetch promises reject
+   * Side Effects  : Calls `getIntelExaminationDetailApi`, `listExamGridSheetsApi`, and `listExamEvaluationsApi`; updates state or calls `notify` on error
+   * ============================================================================
+   */
   const loadSelectedExamData = useCallback(async (examId) => {
     if (!examId) return;
     try {
@@ -205,6 +276,22 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
     }
   }, [selectedExamId, loadSelectedExamData]);
 
+  /**
+   * ============================================================================
+   * Function      : refreshBatchStatus
+   * Module / Part : AcademicIntelligenceWorkspace Batch Poller (AcademicIntelligenceWorkspace.jsx)
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx -> AcademicIntelligenceWorkspace)
+   * Description   : Fetches the current status and per-student job progress for
+   *                 the active 9-layer analysis batch.
+   * Parameters    : {string} bId - Analysis batch identifier
+   * Returns       : {Promise<void>} Resolves after updating `batchData` when response succeeds
+   * Conditions    :
+   *   - Condition 1: Returns immediately if `bId` is falsy
+   *   - Condition 2: Updates `batchData` only when `res?.success` is truthy
+   *   - Condition 3: Silently ignores errors in case the batch does not exist yet
+   * Side Effects  : Calls `getBatchStatusApi` and updates `batchData` React state
+   * ============================================================================
+   */
   const refreshBatchStatus = useCallback(async (bId) => {
     if (!bId) return;
     try {
@@ -226,6 +313,22 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
     }
   }, [activeBatchId, batchData?.batch?.status, refreshBatchStatus]);
 
+  /**
+   * ============================================================================
+   * Function      : loadPersistedReports
+   * Module / Part : AcademicIntelligenceWorkspace Report Loader (AcademicIntelligenceWorkspace.jsx)
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx -> AcademicIntelligenceWorkspace)
+   * Description   : Loads persisted Class, Teacher, and Principal intelligence
+   *                 reports in parallel for the selected examination.
+   * Parameters    : {string} examId - Selected examination identifier
+   * Returns       : {Promise<void>} Resolves after updating available report state slices
+   * Conditions    :
+   *   - Condition 1: Returns immediately if `examId` is falsy
+   *   - Condition 2: Auto-selects the first student UUID from `cRes.student_summaries` when `!selectedStudentUuid`
+   *   - Condition 3: Catches individual report fetch errors as `null` so available reports still render
+   * Side Effects  : Calls `getClassAnalysisReportApi`, `getTeacherAnalysisReportApi`, and `getPrincipalAnalysisReportApi`
+   * ============================================================================
+   */
   const loadPersistedReports = useCallback(async (examId) => {
     if (!examId) return;
     const [cRes, tRes, pRes] = await Promise.all([
@@ -258,6 +361,22 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
   }, [selectedExamId, selectedStudentUuid, stageTab]);
 
   // Handlers
+  /**
+   * ============================================================================
+   * Function      : handleCreateExam
+   * Module / Part : AcademicIntelligenceWorkspace Exam Handler (AcademicIntelligenceWorkspace.jsx)
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx -> AcademicIntelligenceWorkspace)
+   * Description   : Submits the uploaded question paper, optional syllabus file,
+   *                 and metadata hints to extract questions and create an examination.
+   * Parameters    : {Event} e - Form submission event
+   * Returns       : {Promise<void>} Resolves after exam creation, base reload, and selecting the new exam
+   * Conditions    :
+   *   - Condition 1: Prevents default form submit and displays an error banner if `qpFile` is not selected
+   *   - Condition 2: Appends `syllabus` and non-empty trimmed fields from `createHints` to `FormData`
+   *   - Condition 3: Resets file inputs, reloads workspace data, selects `res.examination_id`, and clears `busy` in `finally`
+   * Side Effects  : Calls `createIntelExaminationApi`, reloads base/exam data, mutates `busy`, `qpFile`, `syllabusFile`, `selectedExamId`
+   * ============================================================================
+   */
   const handleCreateExam = async (e) => {
     e.preventDefault();
     if (!qpFile) {
@@ -286,6 +405,22 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleVerifyExam
+   * Module / Part : AcademicIntelligenceWorkspace Exam Handler (AcademicIntelligenceWorkspace.jsx)
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx -> AcademicIntelligenceWorkspace)
+   * Description   : Saves teacher-verified examination metadata and question marks,
+   *                 optionally publishing the examination for downstream stages.
+   * Parameters    : {boolean} publish - Whether to publish the examination alongside verification
+   * Returns       : {Promise<void>} Resolves after verification API call and data reload
+   * Conditions    :
+   *   - Condition 1: Exits early if `selectedExamId` or `editableExam` is missing
+   *   - Condition 2: Coerces `maximum_marks` and each question's `allocated_marks` to `Number` before submission
+   *   - Condition 3: Displays distinct success messages based on `publish` flag and resets `busy` in `finally`
+   * Side Effects  : Calls `verifyIntelExaminationApi`, `loadBaseData`, `loadSelectedExamData`, and `notify`
+   * ============================================================================
+   */
   const handleVerifyExam = async (publish) => {
     if (!selectedExamId || !editableExam) return;
     setBusy(true);
@@ -309,6 +444,22 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleUploadSyllabusMap
+   * Module / Part : AcademicIntelligenceWorkspace Syllabus Handler (AcademicIntelligenceWorkspace.jsx)
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx -> AcademicIntelligenceWorkspace)
+   * Description   : Uploads the syllabus document to extract curriculum hierarchy
+   *                 and auto-generate question-to-topic mappings for the selected exam.
+   * Parameters    : None (reads `selectedExamId` and `syllabusFile` from state)
+   * Returns       : {Promise<void>} Resolves after mapping generation and exam detail refresh
+   * Conditions    :
+   *   - Condition 1: Returns early if `selectedExamId` is falsy
+   *   - Condition 2: Updates `editableMappings` with `res.mappings || []` and clears `syllabusFile`
+   *   - Condition 3: Catches API errors to notify the user and resets `busy` in `finally`
+   * Side Effects  : Calls `mapExaminationTopicsApi`, `loadSelectedExamData`, and `notify`
+   * ============================================================================
+   */
   const handleUploadSyllabusMap = async () => {
     if (!selectedExamId) return;
     setBusy(true);
@@ -325,6 +476,22 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleSaveMappings
+   * Module / Part : AcademicIntelligenceWorkspace Syllabus Handler (AcademicIntelligenceWorkspace.jsx)
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx -> AcademicIntelligenceWorkspace)
+   * Description   : Persists user-reviewed question-to-topic syllabus mappings
+   *                 as verified for the selected examination.
+   * Parameters    : None (reads `selectedExamId` and `editableMappings` from state)
+   * Returns       : {Promise<void>} Resolves after verifying mappings and refreshing exam data
+   * Conditions    :
+   *   - Condition 1: Returns early if `selectedExamId` is falsy
+   *   - Condition 2: Sets `busy` during API execution and resets it in `finally`
+   *   - Condition 3: Notifies user on success or surfaces error message on rejection
+   * Side Effects  : Calls `verifyQuestionTopicMappingsApi`, `loadSelectedExamData`, and `notify`
+   * ============================================================================
+   */
   const handleSaveMappings = async () => {
     if (!selectedExamId) return;
     setBusy(true);
@@ -339,6 +506,22 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleGenerateGrids
+   * Module / Part : AcademicIntelligenceWorkspace Grid Handler (AcademicIntelligenceWorkspace.jsx)
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx -> AcademicIntelligenceWorkspace)
+   * Description   : Generates individual student evaluation grid sheets for the
+   *                 selected examination filtered by academic year, class, and section.
+   * Parameters    : None (reads `selectedExamId` and `gridFilter` from state)
+   * Returns       : {Promise<void>} Resolves after generating grids and reloading exam data
+   * Conditions    :
+   *   - Condition 1: Returns early if `selectedExamId` is falsy
+   *   - Condition 2: Reports newly created and reused grid counts from `res.created` and `res.reused`
+   *   - Condition 3: Catches errors via `notify('error', ...)` and resets `busy` in `finally`
+   * Side Effects  : Calls `generateStudentGridSheetsApi`, `loadSelectedExamData`, and `notify`
+   * ============================================================================
+   */
   const handleGenerateGrids = async () => {
     if (!selectedExamId) return;
     setBusy(true);
@@ -353,6 +536,22 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleBulkUpload
+   * Module / Part : AcademicIntelligenceWorkspace Upload Handler (AcademicIntelligenceWorkspace.jsx)
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx -> AcademicIntelligenceWorkspace)
+   * Description   : Uploads completed grid sheets, evaluated student answer sheets,
+   *                 and optional marking schemes in bulk for OCR/matching verification.
+   * Parameters    : None (reads `selectedExamId`, `bulkGrids`, `bulkAnswers`, `bulkMarking`)
+   * Returns       : {Promise<void>} Resolves after bulk processing and refreshing exam evaluations
+   * Conditions    :
+   *   - Condition 1: Returns early if `selectedExamId` is falsy
+   *   - Condition 2: Displays error banner and aborts if all three file arrays are empty
+   *   - Condition 3: Clears `bulkGrids`, `bulkAnswers`, and `bulkMarking` arrays on success and resets `busy` in `finally`
+   * Side Effects  : Calls `bulkUploadEvaluationsApi`, `loadSelectedExamData`, and `notify`
+   * ============================================================================
+   */
   const handleBulkUpload = async () => {
     if (!selectedExamId) return;
     if (bulkGrids.length === 0 && bulkAnswers.length === 0 && bulkMarking.length === 0) {
@@ -378,6 +577,22 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleStartBatch
+   * Module / Part : AcademicIntelligenceWorkspace Batch Handler (AcademicIntelligenceWorkspace.jsx)
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx -> AcademicIntelligenceWorkspace)
+   * Description   : Launches the 9-layer Claude AI analysis batch for verified
+   *                 students in the selected exam and switches view to the Queue tab.
+   * Parameters    : None (reads `selectedExamId` from state)
+   * Returns       : {Promise<void>} Resolves after batch starts and initial status is fetched
+   * Conditions    :
+   *   - Condition 1: Returns early if `selectedExamId` is falsy
+   *   - Condition 2: Updates `activeBatchId` to `res.batch_id` and sets `stageTab` to `'queue'`
+   *   - Condition 3: Catches failures via `notify('error', ...)` and resets `busy` in `finally`
+   * Side Effects  : Calls `startAnalysisBatchApi`, `refreshBatchStatus`, and `notify`; switches `stageTab`
+   * ============================================================================
+   */
   const handleStartBatch = async () => {
     if (!selectedExamId) return;
     setBusy(true);
@@ -394,6 +609,22 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleBatchControl
+   * Module / Part : AcademicIntelligenceWorkspace Batch Handler (AcademicIntelligenceWorkspace.jsx)
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx -> AcademicIntelligenceWorkspace)
+   * Description   : Dispatches lifecycle control commands (`pause`, `resume`,
+   *                 `retry-failed`, `cancel`) to the currently active analysis batch.
+   * Parameters    : {string} action - Control command to apply to the active batch
+   * Returns       : {Promise<void>} Resolves after control request and status refresh
+   * Conditions    :
+   *   - Condition 1: Returns early if `activeBatchId` is falsy
+   *   - Condition 2: Sets `busy` flag while request is in flight and resets it in `finally`
+   *   - Condition 3: Notifies user of success or failure and refreshes batch status
+   * Side Effects  : Calls `controlBatchApi`, `refreshBatchStatus`, and `notify`
+   * ============================================================================
+   */
   const handleBatchControl = async (action) => {
     if (!activeBatchId) return;
     setBusy(true);
@@ -408,6 +639,22 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleSaveManualCorrection
+   * Module / Part : AcademicIntelligenceWorkspace Audit Handler (AcademicIntelligenceWorkspace.jsx)
+   * Used In Pages : /schools (Schools.jsx -> AcademicAssessmentEvaluation.jsx -> AcademicIntelligenceWorkspace)
+   * Description   : Submits an audited manual correction for a student's evaluation
+   *                 mapping and question-level marks, then re-verifies the record.
+   * Parameters    : None (reads `correctModalEval`, `correctReason`, `correctStudentUuid`, `correctRows`)
+   * Returns       : {Promise<void>} Resolves after saving correction, closing modal, and reloading exam data
+   * Conditions    :
+   *   - Condition 1: Aborts and shows error banner if `!correctModalEval` or `!correctReason.trim()`
+   *   - Condition 2: Coerces `allocated_marks` and `actual_marks` in `correctRows` to `Number`
+   *   - Condition 3: Closes modal (`setCorrectModalEval(null)`) and clears `correctReason` on success; resets `busy` in `finally`
+   * Side Effects  : Calls `manualCorrectEvaluationApi`, `loadSelectedExamData`, and `notify`
+   * ============================================================================
+   */
   const handleSaveManualCorrection = async () => {
     if (!correctModalEval || !correctReason.trim()) {
       notify('error', 'Audit reason is mandatory for manual evaluation corrections.');

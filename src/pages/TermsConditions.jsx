@@ -14,6 +14,24 @@ import {
   Scale
 } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : TermsConditions
+ * Module / Part : Page Component (TermsConditions.jsx)
+ * Used In Pages : /terms and /terms-and-conditions (rendered inside AppContent in App.jsx)
+ * Description   : Renders the Terms & Conditions page for Technik Olympiad Private
+ *                 Limited, detailing registration rules, eligibility, Olympiad conduct,
+ *                 Pride Award evaluations, results/certificates, schedule changes,
+ *                 intellectual property, and limitation of liability.
+ * Parameters    : None (uses local static sections configuration and styles)
+ * Returns       : JSX element rendering the complete Terms & Conditions page
+ * Conditions    :
+ *   - Condition 1: Injects responsive CSS rules once if document is defined and styleId is absent
+ *   - Condition 2: Iterates over the 8-item sections list to render icon headers and body content
+ *   - Condition 3: Marks the Terms & Conditions tab active inside legalNavTabs
+ * Side Effects  : Conditionally appends a <style> tag ('terms-responsive-styles') to document.head
+ * ============================================================================
+ */
 export default function TermsConditions() {
   const sections = [
     {

@@ -30,6 +30,32 @@ import heroStudentsImg from '../assets/assessment_hero_students.jpg';
 import studentWritingImg from '../assets/student_writing_notebook.jpg';
 import schoolCampusImg from '../assets/modern_school_campus.jpg';
 
+/**
+ * ============================================================================
+ * Function      : AcademicAssessment
+ * Module / Part : Academic Assessment Landing & Overview Page (AcademicAssessment.jsx)
+ * Used In Pages : `/academic-assessment`, `/assessment` (App.jsx routes ->
+ *                 AcademicAssessment.jsx)
+ * Description   : Public informational and interactive showcase page for Technik
+ *                 Academic Assessment (Playschool to Class 12), featuring stages,
+ *                 5-step workflow, Skill Compass laptop preview, School Evaluation
+ *                 Hub promo, partnership CTA, FAQ accordion, and interactive modals.
+ * Parameters    : None (React route component managing local UI states for FAQ
+ *                 accordion, stage detail modal, sample report modal, and brochure
+ *                 download modal).
+ * Returns       : (JSX.Element) Full multi-section Academic Assessment page with
+ *                 modals for stage details, sample report, and brochure request.
+ * Conditions    :
+ *   - Condition 1: Conditionally renders the Stage Details modal when
+ *                  `selectedStage` is non-null.
+ *   - Condition 2: Conditionally renders the Sample Report modal (`showSampleReport`)
+ *                  and Brochure modal (`showBrochureModal` with `brochureSent` view).
+ *   - Condition 3: Expands or collapses FAQ items based on `openFaqs[index]` boolean
+ *                  flags (indices 0 and 2 expanded initially).
+ * Side Effects  : Smooth-scrolls DOM elements into view, manages a 2.5s timeout
+ *                 on brochure submission, and injects responsive `<style>` tags.
+ * ============================================================================
+ */
 export default function AcademicAssessment() {
   // FAQ accordion state: track which questions are open
   const [openFaqs, setOpenFaqs] = useState({ 0: true, 2: true });
@@ -41,6 +67,25 @@ export default function AcademicAssessment() {
   const [brochureEmail, setBrochureEmail] = useState('');
   const [brochureSent, setBrochureSent] = useState(false);
 
+  /**
+   * ============================================================================
+   * Function      : toggleFaq
+   * Module / Part : FAQ Accordion Toggle Handler (AcademicAssessment.jsx)
+   * Used In Pages : `/academic-assessment`, `/assessment` (AcademicAssessment.jsx)
+   * Description   : Toggles the open/closed boolean state of an individual FAQ
+   *                 accordion item by its numeric index without affecting other
+   *                 FAQ items.
+   * Parameters    : index (number) - Zero-based index of the FAQ item in the
+   *                 `openFaqs` dictionary.
+   * Returns       : (void) Updates `openFaqs` state.
+   * Conditions    :
+   *   - Condition 1: Reads previous `openFaqs` state object via functional updater.
+   *   - Condition 2: Negates `!prev[index]` for the targeted FAQ index.
+   *   - Condition 3: Preserves open/closed state of all other FAQ indices.
+   * Side Effects  : Updates `openFaqs` React state, triggering aria-expanded and
+   *                 answer box visibility changes.
+   * ============================================================================
+   */
   const toggleFaq = (index) => {
     setOpenFaqs((prev) => ({
       ...prev,
@@ -48,6 +93,24 @@ export default function AcademicAssessment() {
     }));
   };
 
+  /**
+   * ============================================================================
+   * Function      : scrollToSection
+   * Module / Part : Smooth Section Scroll Helper (AcademicAssessment.jsx)
+   * Used In Pages : `/academic-assessment`, `/assessment` (AcademicAssessment.jsx)
+   * Description   : Smoothly scrolls the viewport to a target section element on
+   *                 the Academic Assessment page identified by its DOM `id`.
+   * Parameters    : id (string) - DOM element ID (e.g., `'stages-section'`,
+   *                 `'stages-grid'`).
+   * Returns       : (void) Scrolls the page if the target element exists.
+   * Conditions    :
+   *   - Condition 1: Queries `document.getElementById(id)`.
+   *   - Condition 2: Invokes `el.scrollIntoView({ behavior: 'smooth', block: 'start' })`
+   *                  only when `el` is found.
+   *   - Condition 3: Safely performs a no-op if no matching element exists in DOM.
+   * Side Effects  : Triggers smooth browser viewport scrolling via DOM API.
+   * ============================================================================
+   */
   const scrollToSection = (id) => {
     const el = document.getElementById(id);
     if (el) {
@@ -128,6 +191,25 @@ export default function AcademicAssessment() {
     }
   ];
 
+  /**
+   * ============================================================================
+   * Function      : handleBrochureSubmit
+   * Module / Part : Brochure Request Form Submit Handler (AcademicAssessment.jsx)
+   * Used In Pages : `/academic-assessment`, `/assessment` (AcademicAssessment.jsx)
+   * Description   : Handles the Information Brochure modal form submission, shows
+   *                 a confirmation state, and automatically closes and resets
+   *                 the modal after 2.5 seconds.
+   * Parameters    : e (Event) - Form submission event from the brochure dialog.
+   * Returns       : (void) Prevents default form post and triggers confirmation UI.
+   * Conditions    :
+   *   - Condition 1: Calls `e.preventDefault()` to avoid full-page reload.
+   *   - Condition 2: Returns early if `brochureEmail` is empty/falsy.
+   *   - Condition 3: Sets `brochureSent` to `true` and schedules a 2500ms timer
+   *                  to reset `brochureSent`, `showBrochureModal`, and `brochureEmail`.
+   * Side Effects  : Registers a `setTimeout` (2500ms) and updates `brochureSent`,
+   *                 `showBrochureModal`, and `brochureEmail` states.
+   * ============================================================================
+   */
   const handleBrochureSubmit = (e) => {
     e.preventDefault();
     if (!brochureEmail) return;
@@ -1229,6 +1311,25 @@ export default function AcademicAssessment() {
 }
 
 // Icon helper for report brand
+/**
+ * ============================================================================
+ * Function      : CompassIcon
+ * Module / Part : Inline SVG Compass Icon Component (AcademicAssessment.jsx)
+ * Used In Pages : `/academic-assessment`, `/assessment` (AcademicAssessment.jsx -
+ *                 Skill Compass laptop mockup header)
+ * Description   : Renders a lightweight inline SVG compass icon inside the
+ *                 Skill Compass diagnostic report preview header on the laptop
+ *                 mockup.
+ * Parameters    : props.size (number) - Width and height of the SVG in pixels.
+ *                 props.color (string) - Stroke color applied to the SVG paths.
+ * Returns       : (JSX.Element) Inline `<svg>` element depicting a compass dial.
+ * Conditions    :
+ *   - Condition 1: Applies passed `size` to both `width` and `height` attributes.
+ *   - Condition 2: Applies passed `color` to the SVG `stroke` attribute.
+ *   - Condition 3: Uses fixed `viewBox="0 0 24 24"` and `strokeWidth="2.5"`.
+ * Side Effects  : None
+ * ============================================================================
+ */
 function CompassIcon({ size, color }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">

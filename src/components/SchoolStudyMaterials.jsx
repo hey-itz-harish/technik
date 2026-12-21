@@ -2,13 +2,58 @@ import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
 import { BookOpen, Search, Eye, Lock, FileText, Loader2, RefreshCw } from 'lucide-react';
 import { getSchoolStudyMaterialsApi } from '../services/api';
 
+/**
+ * ============================================================================
+ * Function      : loadSecurePdfReader
+ * Module / Part : SchoolStudyMaterials / Dynamic Chunk Loader
+ * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx)
+ * Description   : Dynamically imports SecurePdfViewer so pdf.js and secure reader components are code-split and loaded only when a school opens or prefetches a material.
+ * Parameters    : None
+ * Returns       : Promise<typeof import('./SecurePdfViewer')> — dynamic ES module promise for SecurePdfViewer
+ * Conditions    :
+ *   - Condition 1: Passed to React.lazy() to render SecurePdfViewer within a Suspense boundary.
+ *   - Condition 2: Called by prefetchSecurePdfReader() on hover, focus, or click before opening the viewer.
+ *   - Condition 3: Relies on bundler code-splitting to resolve './SecurePdfViewer'.
+ * Side Effects  : Triggers network/module fetch for the SecurePdfViewer bundle chunk on first invocation.
+ * ============================================================================
+ */
 const loadSecurePdfReader = () => import('./SecurePdfViewer');
 const SecurePdfViewer = lazy(loadSecurePdfReader);
 
+/**
+ * ============================================================================
+ * Function      : prefetchSecurePdfReader
+ * Module / Part : SchoolStudyMaterials / Chunk Prefetch Helper
+ * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx)
+ * Description   : Preloads the lazy SecurePdfViewer module chunk on button hover, focus, or click while swallowing prefetch errors cleanly.
+ * Parameters    : None
+ * Returns       : void
+ * Conditions    :
+ *   - Condition 1: Invokes loadSecurePdfReader() to warm the module cache ahead of modal mount.
+ *   - Condition 2: Attaches .catch(() => {}) so failed prefetches never trigger unhandled promise rejections.
+ *   - Condition 3: Idempotent across repeated hover/focus events via ES dynamic import caching.
+ * Side Effects  : Initiates asynchronous module chunk prefetch via loadSecurePdfReader().
+ * ============================================================================
+ */
 function prefetchSecurePdfReader() {
   loadSecurePdfReader().catch(() => {});
 }
 
+/**
+ * ============================================================================
+ * Function      : SchoolStudyMaterials
+ * Module / Part : SchoolStudyMaterials / School Portal Study Materials Library Component
+ * Used In Pages : /schools (Schools.jsx)
+ * Description   : Displays published class- and subject-wise curriculum PDFs in the School Portal with class, subject, and search filters, and opens selected documents in the watermarked, read-only SecurePdfViewer.
+ * Parameters    : { schoolProfile } — authenticated school profile object containing schoolCode, email, and schoolName for watermark labeling
+ * Returns       : JSX.Element — library banner, filter controls, material cards grid, empty/loading/error states, and lazy SecurePdfViewer modal
+ * Conditions    :
+ *   - Condition 1: Builds viewerLabel from non-empty schoolCode, email, and schoolName fields, falling back to 'Authorized School'.
+ *   - Condition 2: Renders loading spinner, empty-library message, or error banner depending on loading, materials.length, and error states.
+ *   - Condition 3: Mounts lazy SecurePdfViewer with forAdmin={false} when activeMaterial is set and clears it via onClose.
+ * Side Effects  : Fetches school study materials on mount and filter changes; requests document fullscreen when opening a protected PDF.
+ * ============================================================================
+ */
 export default function SchoolStudyMaterials({ schoolProfile }) {
   const [materials, setMaterials] = useState([]);
   const [classes, setClasses] = useState([]);
@@ -20,6 +65,21 @@ export default function SchoolStudyMaterials({ schoolProfile }) {
   const [error, setError] = useState('');
   const [activeMaterial, setActiveMaterial] = useState(null);
 
+  /**
+   * ============================================================================
+   * Function      : loadMaterials
+   * Module / Part : SchoolStudyMaterials / Materials Fetch Callback
+   * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx)
+   * Description   : Fetches published study materials and available class/subject filter options from the school study materials API based on current filters and search input.
+   * Parameters    : None (reads selectedClass, selectedSubject, and searchQuery via useCallback dependencies)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Sets loading to true and clears previous error before calling getSchoolStudyMaterialsApi with trimmed searchQuery.
+   *   - Condition 2: Updates materials (defaulting to []) when res?.success is truthy, and updates classes/subjects only when non-empty arrays are returned.
+   *   - Condition 3: Stores err.message in error state on failure and always resets loading to false in finally.
+   * Side Effects  : Calls getSchoolStudyMaterialsApi and updates loading, error, materials, classes, and subjects states.
+   * ============================================================================
+   */
   const loadMaterials = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -180,10 +240,15 @@ export default function SchoolStudyMaterials({ schoolProfile }) {
               }}
             >
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
-                  <span style={{ padding: '3px 9px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 700, background: 'rgba(14,165,233,0.18)', color: '#38bdf8' }}>
-                    {mat.class_name} • {mat.subject_name}
-                  </span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                    <span style={{ padding: '3px 9px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 700, background: 'rgba(14,165,233,0.18)', color: '#38bdf8' }}>
+                      {mat.class_name} • {mat.subject_name}
+                    </span>
+                    <span style={{ padding: '3px 8px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 700, background: 'rgba(99,102,241,0.22)', color: '#c7d2fe' }}>
+                      {mat.version || 'v1.0'}
+                    </span>
+                  </div>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: '#fda4af' }}>
                     <Lock size={12} /> Read-Only
                   </span>

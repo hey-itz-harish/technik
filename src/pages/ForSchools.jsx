@@ -17,9 +17,42 @@ import {
   ShieldCheck
 } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : ForSchools
+ * Module / Part : For Schools Page Component (src/pages/ForSchools.jsx)
+ * Used In Pages : Route "/for-schools" (App.jsx)
+ * Description   : Renders the official school partnership landing page with
+ *                 hero call-to-action, three partnership opportunity cards
+ *                 (Partner School, Pride Award, Hosting Partner), and institutional benefits.
+ * Parameters    : None (uses useNavigate hook for registration routing)
+ * Returns       : JSX.Element - Full For Schools partnership page
+ * Conditions    :
+ *   - Condition 1: Breadcrumb provides direct navigation link back to "/"
+ *   - Condition 2: All partnership CTA buttons route via handlePartnerAction
+ *   - Condition 3: Iterates static array of 7 partnership benefit items for grid rendering
+ * Side Effects  : None during render (module-level document check injects responsive style tag)
+ * ============================================================================
+ */
 export default function ForSchools() {
   const navigate = useNavigate();
 
+  /**
+   * ============================================================================
+   * Function      : handlePartnerAction
+   * Module / Part : Partnership CTA Navigation Handler (src/pages/ForSchools.jsx)
+   * Used In Pages : Route "/for-schools" inside ForSchools hero and opportunity cards
+   * Description   : Navigates school visitors directly to the school-level
+   *                 registration flow when any partner CTA button is clicked.
+   * Parameters    : None (uses navigate from react-router-dom useNavigate)
+   * Returns       : void - Triggers client-side route transition
+   * Conditions    :
+   *   - Condition 1: Navigates unconditionally to '/register?level=school' on button click
+   *   - Condition 2: Shared across hero CTA and all three opportunity card arrow buttons
+   *   - Condition 3: Requires active React Router context for useNavigate
+   * Side Effects  : Updates browser history and active route via React Router navigate()
+   * ============================================================================
+   */
   const handlePartnerAction = () => {
     navigate('/register?level=school');
   };

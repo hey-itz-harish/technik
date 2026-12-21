@@ -15,6 +15,24 @@ import {
   Info
 } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : RefundPolicy
+ * Module / Part : Page Component (RefundPolicy.jsx)
+ * Used In Pages : /refund-policy and /refund (rendered inside AppContent in App.jsx)
+ * Description   : Renders the Refund & Cancellation Policy page for Technik Olympiad
+ *                 programs, covering duplicate payments, failed transactions,
+ *                 cancellations, non-refundable cases, rescheduling, and refund
+ *                 request submission steps.
+ * Parameters    : None (uses local static arrays nonRefundableCases, refundSteps, and styles)
+ * Returns       : JSX element displaying the Refund & Cancellation Policy page
+ * Conditions    :
+ *   - Condition 1: Injects responsive CSS rules once if document is defined and styleId is absent
+ *   - Condition 2: Renders nonRefundableCases bullet list and numbered refundSteps grid
+ *   - Condition 3: Highlights the active Refund Policy tab in the legal navigation bar
+ * Side Effects  : Conditionally appends a <style> tag ('refund-responsive-styles') to document.head
+ * ============================================================================
+ */
 export default function RefundPolicy() {
   const nonRefundableCases = [
     'Changes their mind after successful registration',

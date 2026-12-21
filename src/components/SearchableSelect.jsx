@@ -1,6 +1,23 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { ChevronDown, Search, Check, X } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : SearchableSelect
+ * Module / Part : Reusable Searchable Dropdown Component (SearchableSelect.jsx)
+ * Used In Pages : Registration, School Portal, Student/Admin forms, and filterable selection inputs
+ * Description   : Provides an accessible custom combobox dropdown supporting string or {label, value}
+ *                 options, live search filtering, clearable selection, error styling, and keyboard navigation.
+ * Parameters    : id, options (Array), value (string), onChange (Function), placeholder, searchPlaceholder,
+ *                 disabled (boolean), disabledPlaceholder, hasError (boolean), style (Object)
+ * Returns       : JSX div container with combobox trigger button and conditional searchable dropdown list
+ * Conditions    :
+ *   - Condition 1: Normalizes primitive options and {label, value} objects into unified {label, value} items
+ *   - Condition 2: Filters options case-insensitively using trimmed searchQuery against option labels
+ *   - Condition 3: Blocks opening, clearing, and dropdown rendering when disabled is true; shows empty message if no matches
+ * Side Effects  : Registers mousedown outside-click listener and auto-focuses search input via setTimeout when opened
+ * ============================================================================
+ */
 export default function SearchableSelect({
   id,
   options = [],
@@ -33,6 +50,22 @@ export default function SearchableSelect({
 
   // Close when clicking outside
   useEffect(() => {
+    /**
+     * ============================================================================
+     * Function      : handleClickOutside
+     * Module / Part : Outside-Click Event Handler (SearchableSelect.jsx -> useEffect)
+     * Used In Pages : SearchableSelect dropdown instances wherever rendered
+     * Description   : Closes the open dropdown menu whenever a mousedown event occurs outside
+     *                 the SearchableSelect container element.
+     * Parameters    : event (MouseEvent) - Document mousedown event; reads containerRef.current
+     * Returns       : void (sets isOpen to false when click target is outside container)
+     * Conditions    :
+     *   - Condition 1: Verifies containerRef.current is mounted before calling .contains()
+     *   - Condition 2: Closes dropdown only if !containerRef.current.contains(event.target)
+     *   - Condition 3: Listener is attached only while isOpen is true and cleaned up on unmount/close
+     * Side Effects  : Updates isOpen state via setIsOpen(false)
+     * ============================================================================
+     */
     const handleClickOutside = (event) => {
       if (containerRef.current && !containerRef.current.contains(event.target)) {
         setIsOpen(false);
@@ -59,17 +92,65 @@ export default function SearchableSelect({
     }
   }, [isOpen]);
 
+  /**
+   * ============================================================================
+   * Function      : handleToggle
+   * Module / Part : Dropdown Toggle Handler (SearchableSelect.jsx -> SearchableSelect)
+   * Used In Pages : SearchableSelect combobox trigger element
+   * Description   : Toggles the dropdown open/closed state when the user clicks the combobox trigger,
+   *                 while respecting the disabled state.
+   * Parameters    : None (reads disabled prop and toggles isOpen state)
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Returns early without changing state if disabled is true
+   *   - Condition 2: Uses functional state updater (prev => !prev) to flip isOpen reliably
+   *   - Condition 3: Triggers focus/reset useEffect when transitioned to open
+   * Side Effects  : Updates isOpen React state via setIsOpen
+   * ============================================================================
+   */
   const handleToggle = () => {
     if (disabled) return;
     setIsOpen(prev => !prev);
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleSelect
+   * Module / Part : Option Selection Handler (SearchableSelect.jsx -> SearchableSelect)
+   * Used In Pages : SearchableSelect option rows and Enter-key quick-select handler
+   * Description   : Emits the chosen option value to the parent onChange callback, closes the
+   *                 dropdown menu, and resets the search filter text.
+   * Parameters    : val (string|any) - Selected option's value property
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Invokes parent onChange(val) callback with the selected option value
+   *   - Condition 2: Closes dropdown immediately after selection (setIsOpen(false))
+   *   - Condition 3: Clears searchQuery so subsequent openings start unfiltered
+   * Side Effects  : Triggers parent onChange callback and resets isOpen and searchQuery states
+   * ============================================================================
+   */
   const handleSelect = (val) => {
     onChange(val);
     setIsOpen(false);
     setSearchQuery('');
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleClear
+   * Module / Part : Clear Selection Handler (SearchableSelect.jsx -> SearchableSelect)
+   * Used In Pages : SearchableSelect inline clear ('X') button
+   * Description   : Clears the currently selected value by passing an empty string to onChange
+   *                 without toggling the dropdown open state.
+   * Parameters    : e (React.MouseEvent) - Click event from the clear button; reads disabled prop
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Stops event propagation (e.stopPropagation()) so trigger handleToggle is not fired
+   *   - Condition 2: Returns early if disabled is true
+   *   - Condition 3: Resets value to '' via parent onChange('') callback
+   * Side Effects  : Calls e.stopPropagation() and triggers parent onChange('') callback
+   * ============================================================================
+   */
   const handleClear = (e) => {
     e.stopPropagation();
     if (disabled) return;

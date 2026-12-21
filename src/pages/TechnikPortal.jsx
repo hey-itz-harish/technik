@@ -68,6 +68,25 @@ import {
   deleteNewsEventApi
 } from '../services/api';
 
+/**
+ * ============================================================================
+ * Function      : TechnikPortal
+ * Module / Part : Page Component (Technik Official Administration Portal)
+ * Used In Pages : /admin, /technik-portal (App.jsx)
+ * Description   : Renders the authenticated Technik Administration Portal and
+ *                 its credential + email OTP login gate, managing Pride Award
+ *                 nominations, Olympiad registrations, live proctoring, news
+ *                 and events, portal-only admin users/roles, and study materials.
+ * Parameters    : None (reads sessionStorage, URL hash, and remote APIs)
+ * Returns       : JSX.Element (Login Gate view or Full Admin Dashboard shell)
+ * Conditions    :
+ *   - Condition 1: Renders credential/OTP login view when `!isAuthenticated`
+ *   - Condition 2: Syncs `activeTab` with URL hash `?section=` query param
+ *   - Condition 3: Loads admin datasets in parallel via `Promise.allSettled`
+ * Side Effects  : API calls for auth, nominations, registrations, users,
+ *                 roles, news/events; reads/writes `sessionStorage` and history
+ * ============================================================================
+ */
 export default function TechnikPortal() {
   // Authentication State
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
@@ -85,6 +104,22 @@ export default function TechnikPortal() {
 
   // Active Main Tab synced with HashRouter URL hash query (?section=...)
   const validPortalTabs = ['pride-nominations', 'olympiad-registrations', 'olympiad-test', 'news-events', 'admin-users', 'study-materials'];
+  /**
+   * ============================================================================
+   * Function      : getTabFromHash
+   * Module / Part : Inner URL Helper (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Parses `window.location.hash` to extract the active portal
+   *                 section from `?section=...`, falling back to the default tab.
+   * Parameters    : None (reads `window.location.hash` and `validPortalTabs`)
+   * Returns       : string (validated tab key from `validPortalTabs`)
+   * Conditions    :
+   *   - Condition 1: Checks for query delimiter `?` inside `window.location.hash`
+   *   - Condition 2: Validates extracted `section` against `validPortalTabs`
+   *   - Condition 3: Catches URL parsing errors and defaults to 'pride-nominations'
+   * Side Effects  : None (pure hash reader)
+   * ============================================================================
+   */
   const getTabFromHash = () => {
     try {
       const hash = window.location.hash || '';
@@ -99,6 +134,22 @@ export default function TechnikPortal() {
   };
   const [activeTab, setActiveTab] = useState(getTabFromHash);
 
+  /**
+   * ============================================================================
+   * Function      : handleSwitchTab
+   * Module / Part : Inner Event Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Switches the active portal module tab and synchronizes the
+   *                 URL hash `?section=` query parameter via `history.replaceState`.
+   * Parameters    : tabKey (string - target tab key in `validPortalTabs`)
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Updates `activeTab` state immediately to `tabKey`
+   *   - Condition 2: Preserves existing hash base path and non-section params
+   *   - Condition 3: Calls `replaceState` only if `nextHash` differs from current
+   * Side Effects  : Updates `activeTab` state and mutates browser URL hash
+   * ============================================================================
+   */
   const handleSwitchTab = (tabKey) => {
     setActiveTab(tabKey);
     try {
@@ -115,6 +166,22 @@ export default function TechnikPortal() {
   };
 
   useEffect(() => {
+    /**
+     * ==========================================================================
+     * Function      : syncFromHash
+     * Module / Part : Inner Event Listener (TechnikPortal)
+     * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+     * Description   : Synchronizes `activeTab` state whenever the browser fires
+     *                 a `hashchange` event so back/forward navigation stays aligned.
+     * Parameters    : None
+     * Returns       : void
+     * Conditions    :
+     *   - Condition 1: Registered on `window` `hashchange` event
+     *   - Condition 2: Delegates tab resolution to `getTabFromHash()`
+     *   - Condition 3: Removed on component unmount via effect cleanup
+     * Side Effects  : Updates `activeTab` state
+     * ==========================================================================
+     */
     const syncFromHash = () => setActiveTab(getTabFromHash());
     window.addEventListener('hashchange', syncFromHash);
     return () => window.removeEventListener('hashchange', syncFromHash);
@@ -180,6 +247,22 @@ export default function TechnikPortal() {
     isPublished: true
   });
 
+  /**
+   * ============================================================================
+   * Function      : reloadAdminUsers
+   * Module / Part : Inner Async Helper (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Fetches the latest Technik Portal conducting professionals
+   *                 and admin roster from the backend and normalizes display fields.
+   * Parameters    : includeDeleted (boolean, defaults to `showDeactivatedUsers`)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Passes `includeDeleted` flag to `getAdminUsersApi`
+   *   - Condition 2: Maps status to 'Deactivated (Deleted)' when `u.deleted` is true
+   *   - Condition 3: Formats `createdAt` using `en-IN` locale or falls back to '—'
+   * Side Effects  : Calls `getAdminUsersApi` and updates `adminUsersList` state
+   * ============================================================================
+   */
   const reloadAdminUsers = async (includeDeleted = showDeactivatedUsers) => {
     try {
       const res = await getAdminUsersApi(includeDeleted);
@@ -204,6 +287,22 @@ export default function TechnikPortal() {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : reloadPortalRoles
+   * Module / Part : Inner Async Helper (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Fetches portal-only roles from the backend and initializes
+   *                 the default role selection for the Add User form if unset.
+   * Parameters    : None
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Updates `portalRolesList` only when `res?.roles` is present
+   *   - Condition 2: Populates `newAdminUser` default `roleId`/`role` if empty
+   *   - Condition 3: Silently handles fetch failures without crashing UI
+   * Side Effects  : Calls `getPortalRolesApi` and updates role/form state
+   * ============================================================================
+   */
   const reloadPortalRoles = async () => {
     try {
       const res = await getPortalRolesApi();
@@ -218,6 +317,22 @@ export default function TechnikPortal() {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : openAddUserModal
+   * Module / Part : Inner Event Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Ensures a default portal role is pre-selected from
+   *                 `portalRolesList` and opens the "+ Add User" creation modal.
+   * Parameters    : None (reads `portalRolesList` and `newAdminUser.roleId`)
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Checks if `portalRolesList.length > 0` and `!newAdminUser.roleId`
+   *   - Condition 2: Assigns first available role's `id` and `name` as defaults
+   *   - Condition 3: Sets `showAddUserModal` to `true` unconditionally
+   * Side Effects  : Updates `newAdminUser` and `showAddUserModal` states
+   * ============================================================================
+   */
   const openAddUserModal = () => {
     if (portalRolesList.length > 0 && !newAdminUser.roleId) {
       setNewAdminUser(prev => ({
@@ -231,6 +346,22 @@ export default function TechnikPortal() {
 
   // Keyboard accessibility: Close active modals on Escape key
   useEffect(() => {
+    /**
+     * ==========================================================================
+     * Function      : handleKeyDown
+     * Module / Part : Inner Event Listener (TechnikPortal)
+     * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+     * Description   : Provides keyboard accessibility by closing all open portal
+     *                 modals when the user presses the `Escape` key.
+     * Parameters    : e (KeyboardEvent)
+     * Returns       : void
+     * Conditions    :
+     *   - Condition 1: Acts only when `e.key === 'Escape'`
+     *   - Condition 2: Closes Add User, Portal Roles, and News/Event modals
+     *   - Condition 3: Cleaned up from `window` on component unmount
+     * Side Effects  : Updates modal visibility states to `false`
+     * ==========================================================================
+     */
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         setShowAddUserModal(false);
@@ -247,6 +378,23 @@ export default function TechnikPortal() {
     if (!isAuthenticated) return;
     let isMounted = true;
 
+    /**
+     * ==========================================================================
+     * Function      : loadAdminData
+     * Module / Part : Inner Async Loader (TechnikPortal)
+     * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+     * Description   : Fetches all primary portal datasets (Pride nominations,
+     *                 Olympiad registrations, admin users, news/events, and roles)
+     *                 concurrently upon authentication.
+     * Parameters    : None (uses `isMounted` guard and `showDeactivatedUsers`)
+     * Returns       : Promise<void>
+     * Conditions    :
+     *   - Condition 1: Runs only when `isAuthenticated` is true
+     *   - Condition 2: Guards state updates with `isMounted` to avoid leaks
+     *   - Condition 3: Checks each `Promise.allSettled` result independently
+     * Side Effects  : Invokes 5 admin API endpoints and hydrates dashboard state
+     * ==========================================================================
+     */
     async function loadAdminData() {
       try {
         const [nomsRes, olymRes, usersRes, newsRes, rolesRes] = await Promise.allSettled([
@@ -305,6 +453,22 @@ export default function TechnikPortal() {
   const [isCreatingUser, setIsCreatingUser] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState(null);
 
+  /**
+   * ============================================================================
+   * Function      : showToast
+   * Module / Part : Inner Helper (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Displays a bottom-right dark notification toast banner with
+   *                 a unique ID and auto-dismisses it after 5 seconds if active.
+   * Parameters    : type ('success' | 'error' | 'info'), title (string), message (string)
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Generates timestamp-based `id` to avoid race dismissals
+   *   - Condition 2: Clears toast after 5000ms only if `prev?.id === id` matches
+   *   - Condition 3: Supports concurrent replacement by newer toast calls
+   * Side Effects  : Updates `toast` state and schedules a 5000ms setTimeout
+   * ============================================================================
+   */
   const showToast = (type, title, message) => {
     const id = Date.now();
     setToast({ type, title, message, id });
@@ -314,6 +478,22 @@ export default function TechnikPortal() {
   };
 
   // Submit Credentials -> Move to OTP
+  /**
+   * ============================================================================
+   * Function      : handleSendOtp
+   * Module / Part : Inner Async Form Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Authenticates admin email and password, triggers email OTP
+   *                 dispatch on the backend, and advances the login gate to OTP step.
+   * Parameters    : e (React.FormEvent)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Validates non-empty `loginEmail` and `loginPassword`
+   *   - Condition 2: Switches `authStep` to 'otp' and clears `otpValue` on success
+   *   - Condition 3: Captures credential errors into `authError` and resets loader
+   * Side Effects  : Calls `loginAdminApi`, updates auth UI state, shows toast
+   * ============================================================================
+   */
   const handleSendOtp = async (e) => {
     e.preventDefault();
     if (!loginEmail || !loginPassword) {
@@ -335,6 +515,22 @@ export default function TechnikPortal() {
   };
 
   // Submit OTP Verification -> Unlock Portal
+  /**
+   * ============================================================================
+   * Function      : handleVerifyOtp
+   * Module / Part : Inner Async Form Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Verifies the 6-digit email OTP with the backend, persists
+   *                 admin authentication in `sessionStorage`, and unlocks portal.
+   * Parameters    : e (React.FormEvent)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Rejects empty or < 4 character trimmed `otpValue`
+   *   - Condition 2: Persists `technik_admin_authenticated = 'true'` on success
+   *   - Condition 3: Displays backend error in `authError` and clears spinner
+   * Side Effects  : Calls `verifyAdminOtpApi`, writes `sessionStorage`, shows toast
+   * ============================================================================
+   */
   const handleVerifyOtp = async (e) => {
     e.preventDefault();
     if (!otpValue || otpValue.trim().length < 4) {
@@ -356,6 +552,22 @@ export default function TechnikPortal() {
   };
 
   // Logout Handler
+  /**
+   * ============================================================================
+   * Function      : handleLogout
+   * Module / Part : Inner Event Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Signs the administrator out by clearing session tokens and
+   *                 resetting all login form states back to the credentials gate.
+   * Parameters    : None
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Removes authentication flag and access token from storage
+   *   - Condition 2: Resets `isAuthenticated`, `authStep`, email, password, and OTP
+   *   - Condition 3: Notifies user with an informational logout toast
+   * Side Effects  : Clears `sessionStorage` keys, updates auth state, shows toast
+   * ============================================================================
+   */
   const handleLogout = () => {
     sessionStorage.removeItem('technik_admin_authenticated');
     sessionStorage.removeItem('technik_admin_access_token');
@@ -368,6 +580,23 @@ export default function TechnikPortal() {
   };
 
   // Submit "+ Add User" Form (Enforces Unique Username / Email!)
+  /**
+   * ============================================================================
+   * Function      : handleCreateUserSubmit
+   * Module / Part : Inner Async Form Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Registers a new Technik conducting professional or admin
+   *                 user via API, prepends them to `adminUsersList`, and resets modal.
+   * Parameters    : e (React.FormEvent)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Validates non-empty `newAdminUser.name` and `email`
+   *   - Condition 2: Falls back to generated `ADM-*` ID if response omits `id`
+   *   - Condition 3: Shows registration error toast if duplicate email/API fails
+   * Side Effects  : Calls `createAdminUserApi`, dispatches email passcode via
+   *                 backend, updates `adminUsersList`, closes modal, shows toast
+   * ============================================================================
+   */
   const handleCreateUserSubmit = async (e) => {
     e.preventDefault();
     if (!newAdminUser.name || !newAdminUser.email) {
@@ -418,6 +647,23 @@ export default function TechnikPortal() {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleSoftDeleteUser
+   * Module / Part : Inner Async Action Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Prompts for confirmation and soft-deletes (deactivates) a
+   *                 portal admin user so they can no longer log in.
+   * Parameters    : user (Object - admin user record with `id` and `name`)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Cancels immediately if user declines `window.confirm`
+   *   - Condition 2: Reloads roster via `reloadAdminUsers()` after API success
+   *   - Condition 3: Catches API errors and surfaces failure toast
+   * Side Effects  : Shows browser confirm dialog, calls `softDeleteAdminUserApi`,
+   *                 reloads admin users, and displays toast notification
+   * ============================================================================
+   */
   const handleSoftDeleteUser = async (user) => {
     if (!window.confirm(`Are you sure you want to deactivate (soft-delete) portal user "${user.name}"? They will no longer be able to log in to the Technik Portal.`)) {
       return;
@@ -431,6 +677,22 @@ export default function TechnikPortal() {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleRestoreUser
+   * Module / Part : Inner Async Action Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Restores a previously soft-deleted portal admin user account
+   *                 and refreshes the active/deactivated users roster.
+   * Parameters    : user (Object - deactivated user record with `id` and `name`)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Invokes `restoreAdminUserApi(user.id)`
+   *   - Condition 2: Triggers `reloadAdminUsers()` and success toast on fulfill
+   *   - Condition 3: Catches API errors and displays restore failure toast
+   * Side Effects  : Calls `restoreAdminUserApi`, refreshes roster, shows toast
+   * ============================================================================
+   */
   const handleRestoreUser = async (user) => {
     try {
       await restoreAdminUserApi(user.id);
@@ -441,6 +703,22 @@ export default function TechnikPortal() {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleAssignRole
+   * Module / Part : Inner Async Action Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Assigns a new portal-only access role to an existing admin
+   *                 user and reloads the user table to reflect the change.
+   * Parameters    : userId (string), roleId (string), roleName (string)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Sends `{ roleId, roleName }` payload to `assignUserRoleApi`
+   *   - Condition 2: Refreshes `adminUsersList` via `reloadAdminUsers()` on success
+   *   - Condition 3: Catches errors and notifies admin with an error toast
+   * Side Effects  : Calls `assignUserRoleApi`, reloads users, shows toast
+   * ============================================================================
+   */
   const handleAssignRole = async (userId, roleId, roleName) => {
     try {
       await assignUserRoleApi(userId, { roleId, roleName });
@@ -451,6 +729,22 @@ export default function TechnikPortal() {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleCreatePortalRole
+   * Module / Part : Inner Async Form Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Validates and creates a new portal-only RBAC role in the
+   *                 backend, resets the role form, and reloads `portalRolesList`.
+   * Parameters    : e (React.FormEvent)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Rejects submission if `name` or `code` is empty
+   *   - Condition 2: Resets `newPortalRole` and calls `reloadPortalRoles()` on ok
+   *   - Condition 3: Always clears `isCreatingRole` loading flag in `finally`
+   * Side Effects  : Calls `createPortalRoleApi`, refreshes roles, shows toast
+   * ============================================================================
+   */
   const handleCreatePortalRole = async (e) => {
     e.preventDefault();
     if (!newPortalRole.name || !newPortalRole.code) {
@@ -470,6 +764,22 @@ export default function TechnikPortal() {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleDeletePortalRole
+   * Module / Part : Inner Async Action Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Protects the system `SUPER_ADMIN` role from deletion and
+   *                 soft-deletes custom portal roles after admin confirmation.
+   * Parameters    : role (Object - role record with `id`, `name`, and `code`)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Blocks deletion with error toast if `role.code === 'SUPER_ADMIN'`
+   *   - Condition 2: Requires affirmative `window.confirm` before deleting
+   *   - Condition 3: Reloads roles on success or shows deletion error toast
+   * Side Effects  : Calls `deletePortalRoleApi`, reloads roles, shows toast
+   * ============================================================================
+   */
   const handleDeletePortalRole = async (role) => {
     if (role.code === 'SUPER_ADMIN') {
       showToast('error', 'Action Restricted', 'The Super Admin system role cannot be deleted.');
@@ -488,6 +798,22 @@ export default function TechnikPortal() {
   };
 
   // Action Handlers
+  /**
+   * ============================================================================
+   * Function      : handleApproveNomination
+   * Module / Part : Inner Async Action Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Approves a pending Pride Award nomination via API and
+   *                 updates the nomination row's local status to 'Approved'.
+   * Parameters    : id (string - unique nomination identifier)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Sets row-specific `actionLoadingId` (`approve-${id}`)
+   *   - Condition 2: Updates matching nomination item in `prideNominations` state
+   *   - Condition 3: Catches errors to show error toast and clears loading ID
+   * Side Effects  : Calls `updatePrideStatusApi`, updates state, shows toast
+   * ============================================================================
+   */
   const handleApproveNomination = async (id) => {
     setActionLoadingId(`approve-${id}`);
     try {
@@ -503,6 +829,22 @@ export default function TechnikPortal() {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleIssueAward
+   * Module / Part : Inner Async Action Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Marks a shortlisted Pride Award nomination as 'Award Issued'
+   *                 in both backend storage and local dashboard state.
+   * Parameters    : id (string - unique nomination identifier)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Sets row-specific `actionLoadingId` (`award-${id}`)
+   *   - Condition 2: Updates status to 'Award Issued' upon API fulfillment
+   *   - Condition 3: Resets `actionLoadingId` in `finally` regardless of outcome
+   * Side Effects  : Calls `updatePrideStatusApi`, updates state, shows toast
+   * ============================================================================
+   */
   const handleIssueAward = async (id) => {
     setActionLoadingId(`award-${id}`);
     try {
@@ -518,6 +860,22 @@ export default function TechnikPortal() {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleShortlistNomination
+   * Module / Part : Inner Async Action Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Shortlists an approved or participant nomination by updating
+   *                 its status to 'Selected for Pride Award'.
+   * Parameters    : id (string - unique nomination identifier)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Sets `actionLoadingId` to `shortlist-${id}` while pending
+   *   - Condition 2: Updates both `status` and `adminStatus` on backend
+   *   - Condition 3: Displays success or error toast and clears loading state
+   * Side Effects  : Calls `updatePrideStatusApi`, updates state, shows toast
+   * ============================================================================
+   */
   const handleShortlistNomination = async (id) => {
     setActionLoadingId(`shortlist-${id}`);
     try {
@@ -536,6 +894,22 @@ export default function TechnikPortal() {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleRejectNomination
+   * Module / Part : Inner Async Action Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Reclassifies a Pride Award nomination as 'Participant' in
+   *                 the backend and updates the local nomination status.
+   * Parameters    : id (string - unique nomination identifier)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Tracks row loading state via `reject-${id}`
+   *   - Condition 2: Sets `status` and `adminStatus` to 'Participant' on API
+   *   - Condition 3: Surfaces info/error toast and clears `actionLoadingId`
+   * Side Effects  : Calls `updatePrideStatusApi`, updates state, shows toast
+   * ============================================================================
+   */
   const handleRejectNomination = async (id) => {
     setActionLoadingId(`reject-${id}`);
     try {
@@ -555,6 +929,22 @@ export default function TechnikPortal() {
   };
 
   // News & Events Management Handlers
+  /**
+   * ============================================================================
+   * Function      : handleOpenAddNewsEvent
+   * Module / Part : Inner Event Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Resets the News & Event form to clean creation defaults
+   *                 and opens the News/Event modal in add mode.
+   * Parameters    : None
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Sets `isEditingNewsEvent` to `false`
+   *   - Condition 2: Pre-fills current `en-IN` formatted date and `/catalog` link
+   *   - Condition 3: Defaults `type` to 'NEWS' and `isPublished` to `true`
+   * Side Effects  : Updates `isEditingNewsEvent`, `newsEventForm`, and modal state
+   * ============================================================================
+   */
   const handleOpenAddNewsEvent = () => {
     setIsEditingNewsEvent(false);
     setNewsEventForm({
@@ -572,6 +962,22 @@ export default function TechnikPortal() {
     setShowNewsEventModal(true);
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleOpenEditNewsEvent
+   * Module / Part : Inner Event Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Populates the News & Event modal form with an existing item's
+   *                 fields and opens the modal in edit mode.
+   * Parameters    : item (Object - existing news or event record)
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Sets `isEditingNewsEvent` to `true`
+   *   - Condition 2: Provides fallback defaults for optional fields (`type`, `category`)
+   *   - Condition 3: Preserves explicit `false` on `isPublished` via `!== undefined`
+   * Side Effects  : Updates `isEditingNewsEvent`, `newsEventForm`, and modal state
+   * ============================================================================
+   */
   const handleOpenEditNewsEvent = (item) => {
     setIsEditingNewsEvent(true);
     setNewsEventForm({
@@ -589,6 +995,24 @@ export default function TechnikPortal() {
     setShowNewsEventModal(true);
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleSaveNewsEventSubmit
+   * Module / Part : Inner Async Form Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Creates a new News/Event item via POST or updates an existing
+   *                 one via PUT, syncs `newsEventsList`, and closes the modal.
+   * Parameters    : e (React.FormEvent)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Rejects empty trimmed `newsEventForm.title` with toast
+   *   - Condition 2: Branches between `updateNewsEventApi` (edit) and
+   *                  `createNewsEventApi` (create) using `isEditingNewsEvent`
+   *   - Condition 3: Always clears `isSavingNewsEvent` inside `finally` block
+   * Side Effects  : Calls `createNewsEventApi`/`updateNewsEventApi`, updates
+   *                 `newsEventsList`, closes modal, and triggers toast
+   * ============================================================================
+   */
   const handleSaveNewsEventSubmit = async (e) => {
     e.preventDefault();
     if (!newsEventForm.title.trim()) {
@@ -625,6 +1049,23 @@ export default function TechnikPortal() {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleDeleteNewsEvent
+   * Module / Part : Inner Async Action Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Confirms deletion with the administrator, removes the news or
+   *                 event item from the backend, and filters it from local state.
+   * Parameters    : id (string - item ID), title (string - display title)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Aborts immediately if `window.confirm` is cancelled
+   *   - Condition 2: Tracks row spinner using `delete-news-${id}`
+   *   - Condition 3: Filters removed item from `newsEventsList` on success
+   * Side Effects  : Shows confirm prompt, calls `deleteNewsEventApi`, updates
+   *                 `newsEventsList`, and shows info/error toast
+   * ============================================================================
+   */
   const handleDeleteNewsEvent = async (id, title) => {
     if (!window.confirm(`Are you sure you want to delete "${title}"?`)) {
       return;
@@ -641,6 +1082,22 @@ export default function TechnikPortal() {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleTogglePublishStatus
+   * Module / Part : Inner Async Action Handler (TechnikPortal)
+   * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+   * Description   : Toggles the `isPublished` live visibility flag of a news
+   *                 or event item between Published (live on home) and Draft.
+   * Parameters    : item (Object - news/event record with `id`, `title`, `isPublished`)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Computes inverted boolean `updatedStatus = !item.isPublished`
+   *   - Condition 2: Tracks item loading via `toggle-publish-${item.id}`
+   *   - Condition 3: Updates `newsEventsList` on success or shows error toast
+   * Side Effects  : Calls `updateNewsEventApi`, updates `newsEventsList`, shows toast
+   * ============================================================================
+   */
   const handleTogglePublishStatus = async (item) => {
     const updatedStatus = !item.isPublished;
     setActionLoadingId(`toggle-publish-${item.id}`);

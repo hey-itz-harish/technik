@@ -30,6 +30,25 @@ import {
   getMfaStatusApi
 } from '../services/api';
 
+/**
+ * ============================================================================
+ * Function      : Login
+ * Module / Part : Unified Portal Authentication Page Component
+ * Used In Pages : /login, /school-login, /student-login, /admin-login, /portal-login (App.jsx)
+ * Description   : Renders the unified multi-role 2FA login portal for Schools,
+ *                 Students, and Technik Conducting Professionals/Admins, handling
+ *                 credential validation, role switching, and OTP verification.
+ * Parameters    : {Object} props - Component props ({ defaultCategory })
+ *                 Reads location.search, location.state, and component state.
+ * Returns       : {JSX.Element} Rendered unified login page with 2FA workflow
+ * Conditions    :
+ *   - Condition 1: Initializes activeCategory from query params (?role|portal|type), defaultCategory, or pathname
+ *   - Condition 2: Toggles between 'credentials' and 'otp' authStep with 60s resend countdown
+ *   - Condition 3: Displays registration success banner when ?registered=true and applies Technik theme when activeCategory === 'technik'
+ * Side Effects  : Syncs activeCategory with URL query params, runs 1s interval timer for OTP resend,
+ *                 invokes login/OTP APIs, writes auth tokens to sessionStorage, and navigates on success.
+ * ============================================================================
+ */
 export default function Login({ defaultCategory }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -105,6 +124,22 @@ export default function Login({ defaultCategory }) {
     };
   }, [authStep, resendTimer]);
 
+  /**
+   * ============================================================================
+   * Function      : clearFieldError
+   * Module / Part : Login Form Validation Helper
+   * Used In Pages : /login, /school-login, /student-login, /admin-login, /portal-login (Login.jsx)
+   * Description   : Removes a specific field's inline validation error message
+   *                 when the user modifies that input field.
+   * Parameters    : {string} key - Field error key ('identifier' | 'password')
+   * Returns       : {void} Updates fieldErrors state if the key exists
+   * Conditions    :
+   *   - Condition 1: Checks whether fieldErrors[key] is currently truthy
+   *   - Condition 2: Clones previous fieldErrors object and deletes the matching key
+   *   - Condition 3: Skips state update if no error is recorded for the given key
+   * Side Effects  : Triggers React state update on fieldErrors via setFieldErrors
+   * ============================================================================
+   */
   const clearFieldError = (key) => {
     if (fieldErrors[key]) {
       setFieldErrors((prev) => {
@@ -115,6 +150,22 @@ export default function Login({ defaultCategory }) {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : switchCategory
+   * Module / Part : Login Portal Category Switcher Handler
+   * Used In Pages : /login, /school-login, /student-login, /admin-login, /portal-login (Login.jsx)
+   * Description   : Switches the active login portal category between 'school',
+   *                 'student', and 'technik' and resets transient form and OTP state.
+   * Parameters    : {string} category - Target portal category ('school' | 'student' | 'technik')
+   * Returns       : {void} Resets auth step, alerts, errors, password, and OTP inputs
+   * Conditions    :
+   *   - Condition 1: Updates activeCategory to the selected portal role
+   *   - Condition 2: Resets authStep back to 'credentials' regardless of current step
+   *   - Condition 3: Clears loginError, loginSuccessMsg, fieldErrors, password, and 6-digit otp array
+   * Side Effects  : Updates multiple React state hooks for category transition
+   * ============================================================================
+   */
   const switchCategory = (category) => {
     setActiveCategory(category);
     setAuthStep('credentials');
@@ -125,7 +176,23 @@ export default function Login({ defaultCategory }) {
     setOtp(['', '', '', '', '', '']);
   };
 
-  // Submit Step 1: Credentials
+  /**
+   * ============================================================================
+   * Function      : handleCredentialsSubmit
+   * Module / Part : Login Step 1 Credentials Submission Handler
+   * Used In Pages : /login, /school-login, /student-login, /admin-login, /portal-login (Login.jsx)
+   * Description   : Validates identifier and password fields and authenticates
+   *                 credentials against the role-specific API to dispatch a 2FA OTP.
+   * Parameters    : {React.FormEvent} e - Form submit event
+   * Returns       : {Promise<void>} Advances to 'otp' step on success or sets error message
+   * Conditions    :
+   *   - Condition 1: Requires non-empty trimmed identifier and non-empty password; aborts with fieldErrors otherwise
+   *   - Condition 2: Dispatches loginSchoolApi, loginStudentApi, or loginAdminApi based on activeCategory
+   *   - Condition 3: For 'school', queries getMfaStatusApi with try/catch fallback to msAuthEnabled=false; catches API errors into loginError
+   * Side Effects  : Calls backend auth and MFA status APIs, updates verifiedEmail, authStep,
+   *                 resendTimer, canResend, loginSuccessMsg, loginError, and isSubmitting state.
+   * ============================================================================
+   */
   const handleCredentialsSubmit = async (e) => {
     e.preventDefault();
     const errs = {};
@@ -187,7 +254,23 @@ export default function Login({ defaultCategory }) {
     }
   };
 
-  // Handle OTP individual input change
+  /**
+   * ============================================================================
+   * Function      : handleOtpChange
+   * Module / Part : Login Step 2 OTP Digit Input Handler
+   * Used In Pages : /login, /school-login, /student-login, /admin-login, /portal-login (Login.jsx)
+   * Description   : Handles single numeric digit entry for a specific 6-digit OTP
+   *                 box and automatically advances focus to the next input box.
+   * Parameters    : {number} index - Zero-based OTP box index (0..5)
+   *                 {string} value - Input value from the change event
+   * Returns       : {void} Updates otp state array and clears loginError
+   * Conditions    :
+   *   - Condition 1: Rejects non-numeric characters using /^\d*$/ regex guard
+   *   - Condition 2: Stores only the last character (value.slice(-1)) at the target index
+   *   - Condition 3: Advances DOM focus to index + 1 when value is non-empty and index < 5
+   * Side Effects  : Updates otp and loginError state; focuses next input via otpInputRefs
+   * ============================================================================
+   */
   const handleOtpChange = (index, value) => {
     if (!/^\d*$/.test(value)) return;
     const newOtp = [...otp];
@@ -200,12 +283,45 @@ export default function Login({ defaultCategory }) {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleOtpKeyDown
+   * Module / Part : Login Step 2 OTP Backspace Navigation Handler
+   * Used In Pages : /login, /school-login, /student-login, /admin-login, /portal-login (Login.jsx)
+   * Description   : Moves focus back to the previous OTP digit input when the user
+   *                 presses Backspace on an empty input box.
+   * Parameters    : {number} index - Zero-based OTP box index (0..5)
+   *                 {React.KeyboardEvent} e - Keyboard event on the OTP input
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Checks if e.key === 'Backspace'
+   *   - Condition 2: Checks that current box otp[index] is empty
+   *   - Condition 3: Checks index > 0 before focusing otpInputRefs.current[index - 1]
+   * Side Effects  : Shifts DOM focus to the preceding OTP input element
+   * ============================================================================
+   */
   const handleOtpKeyDown = (index, e) => {
     if (e.key === 'Backspace' && !otp[index] && index > 0) {
       otpInputRefs.current[index - 1]?.focus();
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleOtpPaste
+   * Module / Part : Login Step 2 OTP Clipboard Paste Handler
+   * Used In Pages : /login, /school-login, /student-login, /admin-login, /portal-login (Login.jsx)
+   * Description   : Intercepts clipboard paste on the OTP input group and fills
+   *                 all six digit boxes when a valid 6-digit code is pasted.
+   * Parameters    : {React.ClipboardEvent} e - Clipboard paste event
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Calls e.preventDefault() to override default single-input paste
+   *   - Condition 2: Trims pasted clipboard text and validates against /^\d{6}$/
+   *   - Condition 3: Splits digits into otp state and focuses the 6th box (index 5) only if valid
+   * Side Effects  : Updates otp state array and moves DOM focus to otpInputRefs.current[5]
+   * ============================================================================
+   */
   const handleOtpPaste = (e) => {
     e.preventDefault();
     const pasted = e.clipboardData.getData('text').trim();
@@ -216,7 +332,23 @@ export default function Login({ defaultCategory }) {
     }
   };
 
-  // Resend OTP Code
+  /**
+   * ============================================================================
+   * Function      : handleResendOtp
+   * Module / Part : Login Step 2 OTP Resend Handler
+   * Used In Pages : /login, /school-login, /student-login, /admin-login, /portal-login (Login.jsx)
+   * Description   : Re-triggers credential login API for the active portal
+   *                 category to dispatch a fresh 6-digit verification code.
+   * Parameters    : None (reads canResend, activeCategory, identifier, password from state)
+   * Returns       : {Promise<void>} Resets resend timer on success or sets loginError
+   * Conditions    :
+   *   - Condition 1: Returns early if canResend is false
+   *   - Condition 2: Calls loginSchoolApi, loginStudentApi, or loginAdminApi based on activeCategory
+   *   - Condition 3: Resets resendTimer to 60 and canResend to false on success; catches errors into loginError
+   * Side Effects  : Calls backend login API and updates isSubmitting, resendTimer,
+   *                 canResend, loginSuccessMsg, and loginError state.
+   * ============================================================================
+   */
   const handleResendOtp = async () => {
     if (!canResend) return;
     setIsSubmitting(true);
@@ -239,7 +371,23 @@ export default function Login({ defaultCategory }) {
     }
   };
 
-  // Submit Step 2: OTP Verification
+  /**
+   * ============================================================================
+   * Function      : handleOtpSubmit
+   * Module / Part : Login Step 2 OTP Verification Handler
+   * Used In Pages : /login, /school-login, /student-login, /admin-login, /portal-login (Login.jsx)
+   * Description   : Submits the 6-digit OTP (or authenticator code) for the active
+   *                 role, stores session authentication tokens, and redirects to portal.
+   * Parameters    : {React.FormEvent} e - Form submit event
+   * Returns       : {Promise<void>} Navigates to /schools, /dashboard, or /admin on success
+   * Conditions    :
+   *   - Condition 1: Joins otp digits and requires length === 6, setting loginError if incomplete
+   *   - Condition 2: Calls verifyCodeApi (school/student) or verifyAdminOtpApi (technik) based on activeCategory
+   *   - Condition 3: Persists returned tokens/IDs and auth flag in sessionStorage; catches errors into loginError
+   * Side Effects  : Calls OTP verification API, writes auth/CSRF/role keys to sessionStorage,
+   *                 updates isSubmitting/loginError, and navigates to target portal route.
+   * ============================================================================
+   */
   const handleOtpSubmit = async (e) => {
     e.preventDefault();
     const code = otp.join('');
@@ -294,7 +442,22 @@ export default function Login({ defaultCategory }) {
     }
   };
 
-  // Theme metadata according to category
+  /**
+   * ============================================================================
+   * Function      : getCategoryDetails
+   * Module / Part : Login Portal UI Theme & Metadata Mapper
+   * Used In Pages : /login, /school-login, /student-login, /admin-login, /portal-login (Login.jsx)
+   * Description   : Returns branding, colors, icons, labels, and button copy
+   *                 tailored to the currently selected activeCategory.
+   * Parameters    : None (reads activeCategory from component state)
+   * Returns       : {Object} Category UI configuration (title, accentColor, gradientBg, icons, labels)
+   * Conditions    :
+   *   - Condition 1: Returns Student Portal emerald theme config when activeCategory === 'student'
+   *   - Condition 2: Returns Technik Portal indigo/crest theme config when activeCategory === 'technik'
+   *   - Condition 3: Defaults to School Portal sky-blue theme config for 'school' or unknown values
+   * Side Effects  : None (pure view-model computation)
+   * ============================================================================
+   */
   const getCategoryDetails = () => {
     switch (activeCategory) {
       case 'student':

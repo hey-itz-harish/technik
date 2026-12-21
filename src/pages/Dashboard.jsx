@@ -3,6 +3,31 @@ import { Link } from 'react-router-dom';
 import { Award, Calendar, FileDown, Lock, ShieldCheck, Sparkles, BookOpen, Compass, Plus, Zap } from 'lucide-react';
 import { getStudentAcademicReportsApi } from '../services/api';
 
+/**
+ * ============================================================================
+ * Function      : Dashboard
+ * Module / Part : Student Portal Dashboard Page Component
+ * Used In Pages : /dashboard (rendered by App.jsx)
+ * Description   : Displays the student's registered Olympiad tracks, stage
+ *                 progression tracker, real academic evaluation topic metrics,
+ *                 unlocked awards/certificates, examination records, and
+ *                 AI-generated learning intelligence & study plan reports.
+ * Parameters    : { registrations = [] } - Array of student track registration
+ *                 objects passed from App.jsx.
+ * Returns       : JSX.Element - Empty state CTA view when no registrations exist,
+ *                 or full multi-column student dashboard and learning report view.
+ * Conditions    :
+ *   - Condition 1: Renders empty-state card with links to /skill-compass and
+ *     /catalog when registrations.length === 0; shows track tabs when > 1.
+ *   - Condition 2: Computes averagePct and topicMetrics from academicReports and
+ *     unlocks stage certificates only when stage >= stage.num and certificateUrl exists.
+ *   - Condition 3: Displays fallback notices when topicMetrics, academicPerformance,
+ *     or academicReports[selectedReportIdx] have no published data.
+ * Side Effects  : Fetches reports via getStudentAcademicReportsApi on mount,
+ *                 syncs activeRegId when registrations change, and appends
+ *                 responsive CSS rules to document.head.
+ * ============================================================================
+ */
 export default function Dashboard({ registrations = [] }) {
   const [activeRegId, setActiveRegId] = useState(registrations.length > 0 ? registrations[0].id : null);
   const [academicReports, setAcademicReports] = useState([]);

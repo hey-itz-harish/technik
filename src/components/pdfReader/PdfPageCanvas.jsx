@@ -2,10 +2,31 @@ import React, { useEffect, useRef, useState } from 'react';
 import { paintPdfWatermark } from './pdfReaderUtils';
 
 /**
- * Canvas-only PDF page renderer with IntersectionObserver lazy rendering.
- * Intentionally omits pdf.js TextLayer and AnnotationLayer so text cannot be
- * copied or scraped from DOM nodes, and burns the viewer identity watermark directly
- * onto rendered canvas pixels.
+ * ============================================================================
+ * Function      : PdfPageCanvas
+ * Module / Part : Canvas Page Renderer (PdfPageCanvas)
+ * Used In Pages : /schools, /admin, /technik-portal (SecurePdfViewer.jsx)
+ * Description   : Canvas-only PDF page renderer with IntersectionObserver lazy rendering.
+ *                 Intentionally omits pdf.js TextLayer and AnnotationLayer so text cannot be
+ *                 copied or scraped from DOM nodes, and burns the viewer identity watermark directly
+ *                 onto rendered canvas pixels.
+ * Parameters    : {object} props - Component props
+ *                 {object} props.pdfDoc - Loaded pdf.js PDFDocumentProxy instance
+ *                 {number} props.pageNum - 1-based page number to render
+ *                 {number} props.scale - Active zoom scale factor
+ *                 {number} props.rotation - Normalized page rotation in degrees (0, 90, 180, 270)
+ *                 {string} props.viewerLabel - Viewer identifier string stamped onto the watermark
+ *                 {string} props.liveStamp - Live timestamp string updated on watermark redraws
+ *                 {Function} [props.onPageMetrics] - Callback receiving base page width/height metrics
+ *                 {Function} [props.onVisiblePage] - Callback invoked when page crosses visibility threshold
+ *                 {Function} [props.onPageRendered] - Callback invoked after canvas draw completes
+ * Returns       : {JSX.Element} Wrapper div containing a protected, non-selectable HTML5 canvas
+ * Conditions    :
+ *   - Condition 1: Renders pages 1 and 2 immediately; defers pageNum > 2 until IntersectionObserver triggers
+ *   - Condition 2: Cancels in-flight pdf.js renderTask and aborts updates if unmounted or props change
+ *   - Condition 3: Re-stamps liveStamp onto cached offscreenPageRef without re-decoding PDF page geometry
+ * Side Effects  : Registers IntersectionObservers, draws to offscreen/visible 2D canvas, clears cache on unmount
+ * ============================================================================
  */
 const PdfPageCanvas = React.memo(function PdfPageCanvas({
   pdfDoc,

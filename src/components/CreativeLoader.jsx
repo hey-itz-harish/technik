@@ -9,6 +9,22 @@ const STATUS_MESSAGES = [
   'Optimizing High-Tech Experience...'
 ];
 
+/**
+ * ============================================================================
+ * Function      : CreativeLoader
+ * Module / Part : Fullscreen Route Transition Loader Component (CreativeLoader.jsx)
+ * Used In Pages : AppContent (App.jsx) during route transitions and any page overlay needing loading state
+ * Description   : Displays an animated fullscreen cyber-themed overlay with spinning brand logo rings,
+ *                 cycling status messages (or custom text), an incrementing progress bar, and trust badges.
+ * Parameters    : text (string, optional) - Custom status message overriding rotating STATUS_MESSAGES
+ * Returns       : JSX div overlay element showing brand header, progress percentage, and status badges
+ * Conditions    :
+ *   - Condition 1: Increments progress from 15% up to a cap of 95% every 120ms until unmounted
+ *   - Condition 2: Cycles statusIndex modulo STATUS_MESSAGES.length every 400ms
+ *   - Condition 3: Displays custom text prop when provided, otherwise falls back to STATUS_MESSAGES[statusIndex]
+ * Side Effects  : Registers two interval timers in useEffect (cleared on unmount) and injects keyframe CSS in document.head
+ * ============================================================================
+ */
 export default function CreativeLoader({ text }) {
   const [progress, setProgress] = useState(15);
   const [statusIndex, setStatusIndex] = useState(0);

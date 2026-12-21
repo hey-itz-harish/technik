@@ -51,6 +51,26 @@ import {
   generateCertificatesForTestApi
 } from '../services/api';
 
+/**
+ * ============================================================================
+ * Function      : OlympiadTestManager
+ * Module / Part : Component (Admin Olympiad Test & Proctoring Manager)
+ * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+ * Description   : Manages the full Olympiad examination lifecycle for admins,
+ *                 including test creation/editing, MCQ bank management, student
+ *                 allocation, live screen proctoring, time adjustments, resume/reset
+ *                 controls, batch evaluation, certificates, and skill sheets.
+ * Parameters    : {Array} [registeredStudents=[]] - Pre-registered student records;
+ *                 {Function} [onShowToast] - Parent toast notification callback.
+ * Returns       : {JSX.Element} Complete test list, detail roster, and modal UIs.
+ * Conditions    :
+ *   - Condition 1: Switches between `tests-list` and `test-detail` views via `currentView`.
+ *   - Condition 2: Polls `loadTestStudents` every 3500ms while viewing `test-detail`.
+ *   - Condition 3: Filters `testsList` and `allocatedStudents` by search and status.
+ * Side Effects  : Fetches tests, reminders, questions, and student sessions via API;
+ *                 writes skill sheet snapshots to `localStorage`; manages intervals.
+ * ============================================================================
+ */
 export default function OlympiadTestManager({ registeredStudents = [], onShowToast }) {
   // Main view inside the Olympiad Test tab: 'tests-list' | 'test-detail' | 'student-proctor'
   const [currentView, setCurrentView] = useState('tests-list');
@@ -150,6 +170,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
     loadReminders();
   }, []);
 
+  /**
+   * ============================================================================
+   * Function      : loadReminders
+   * Module / Part : Inner Async Helper (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Fetches upcoming Olympiad tests that still lack uploaded
+   *                 questions so administrators see an action-required reminder.
+   * Parameters    : None (reads no props; updates local `reminders` state).
+   * Returns       : {Promise<void>} Resolves after updating `reminders` if valid.
+   * Conditions    :
+   *   - Condition 1: Verifies `res` is truthy and `Array.isArray(res.reminders)`.
+   *   - Condition 2: Silently catches network or API failures without blocking UI.
+   *   - Condition 3: Invoked automatically once on component mount via `useEffect`.
+   * Side Effects  : Calls `getOlympiadQuestionRemindersApi` and updates `reminders`.
+   * ============================================================================
+   */
   const loadReminders = async () => {
     try {
       const res = await getOlympiadQuestionRemindersApi();
@@ -161,6 +197,23 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleBatchEvaluate
+   * Module / Part : Inner Event Handler (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Triggers batch evaluation (100 submissions per batch) for the
+   *                 currently selected Olympiad test and refreshes student scores.
+   * Parameters    : None (reads `selectedTest?.id` from component state).
+   * Returns       : {Promise<void>} Updates `allocatedStudents` and shows toast.
+   * Conditions    :
+   *   - Condition 1: Returns early if `selectedTest?.id` is missing or falsy.
+   *   - Condition 2: Refreshes `allocatedStudents` only if `updatedStudents?.students` exists.
+   *   - Condition 3: Catches errors to display error toast and resets `isBatchEvaluating`.
+   * Side Effects  : Calls `batchEvaluateOlympiadSubmissionsApi` and `getOlympiadTestStudentsApi`;
+   *                 toggles `isBatchEvaluating` loading flag.
+   * ============================================================================
+   */
   const handleBatchEvaluate = async () => {
     if (!selectedTest?.id) return;
     setIsBatchEvaluating(true);
@@ -178,6 +231,23 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleGenerateCertificates
+   * Module / Part : Inner Event Handler (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Generates official certificates for all evaluated candidates
+   *                 of the selected test using its configured certificate template.
+   * Parameters    : None (reads `selectedTest?.id` from component state).
+   * Returns       : {Promise<void>} Updates `allocatedStudents` and shows toast.
+   * Conditions    :
+   *   - Condition 1: Aborts immediately if `selectedTest?.id` is undefined.
+   *   - Condition 2: Updates student roster when `updatedStudents?.students` returns.
+   *   - Condition 3: Catches API failures, alerts admin, and clears `isGeneratingCerts`.
+   * Side Effects  : Calls `generateCertificatesForTestApi` and `getOlympiadTestStudentsApi`;
+   *                 toggles `isGeneratingCerts` state.
+   * ============================================================================
+   */
   const handleGenerateCertificates = async () => {
     if (!selectedTest?.id) return;
     setIsGeneratingCerts(true);
@@ -195,6 +265,23 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : showToast
+   * Module / Part : Inner Notification Helper (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Dispatches feedback notifications to the parent toast handler,
+   *                 falling back to a native browser alert when no callback exists.
+   * Parameters    : {string} type - Severity ('success'|'error'|'info');
+   *                 {string} title - Notification heading; {string} msg - Body text.
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Uses `onShowToast(type, title, msg)` when prop is provided.
+   *   - Condition 2: Falls back to `window.alert` when `onShowToast` is omitted.
+   *   - Condition 3: Preserves title and message formatting across both paths.
+   * Side Effects  : Triggers parent toast UI update or blocks with `alert(...)`.
+   * ============================================================================
+   */
   const showToast = (type, title, msg) => {
     if (onShowToast) {
       onShowToast(type, title, msg);
@@ -204,6 +291,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   };
 
   // Fetch Tests from API with fallback
+  /**
+   * ============================================================================
+   * Function      : loadTests
+   * Module / Part : Inner Async Data Loader (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Loads all Olympiad tests from the backend API and populates
+   *                 `testsList`, seeding a default 2026 Robotics test when empty.
+   * Parameters    : None (uses and updates `testsList` and `testsLoading` state).
+   * Returns       : {Promise<void>} Resolves once `testsList` and loading state settle.
+   * Conditions    :
+   *   - Condition 1: Uses `res.tests` when API returns a non-empty array.
+   *   - Condition 2: Seeds default `TEST-ROBO-2026` test if API returns empty list.
+   *   - Condition 3: On error, seeds fallback test only if `testsList.length === 0`.
+   * Side Effects  : Calls `getAdminOlympiadTestsApi` and updates `testsLoading`/`testsList`.
+   * ============================================================================
+   */
   const loadTests = async () => {
     setTestsLoading(true);
     try {
@@ -260,6 +363,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   };
 
   // Open Test Detail & fetch students
+  /**
+   * ============================================================================
+   * Function      : handleSelectTest
+   * Module / Part : Inner Navigation Handler (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Selects an Olympiad test, switches to the `test-detail` view,
+   *                 and loads its question bank and allocated candidate roster.
+   * Parameters    : {Object} test - Selected Olympiad test configuration object.
+   * Returns       : {Promise<void>} Completes after questions and students load.
+   * Conditions    :
+   *   - Condition 1: Sets `selectedTest` and transitions `currentView` to `test-detail`.
+   *   - Condition 2: Awaits `loadTestQuestions(test.id)` before loading students.
+   *   - Condition 3: Awaits `loadTestStudents(test.id)` to populate proctoring table.
+   * Side Effects  : Triggers `getOlympiadTestByIdApi` and `getOlympiadTestStudentsApi`.
+   * ============================================================================
+   */
   const handleSelectTest = async (test) => {
     setSelectedTest(test);
     setCurrentView('test-detail');
@@ -268,6 +387,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   };
 
   // Fetch Questions for a Test
+  /**
+   * ============================================================================
+   * Function      : loadTestQuestions
+   * Module / Part : Inner Async Data Loader (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Retrieves MCQ questions for a given test ID and falls back to
+   *                 built-in sample robotics questions if none exist or on error.
+   * Parameters    : {string} testId - Unique identifier of the selected test.
+   * Returns       : {Promise<void>} Updates `questionsList` state.
+   * Conditions    :
+   *   - Condition 1: Uses `res.test.questions` when present in API response.
+   *   - Condition 2: Falls back to `getDefaultSampleQuestions()` if questions missing.
+   *   - Condition 3: Catches API errors and sets `getDefaultSampleQuestions()`.
+   * Side Effects  : Calls `getOlympiadTestByIdApi` and mutates `questionsList`.
+   * ============================================================================
+   */
   const loadTestQuestions = async (testId) => {
     try {
       const res = await getOlympiadTestByIdApi(testId);
@@ -282,6 +417,23 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   };
 
   // Fetch Allocated Students for a Test
+  /**
+   * ============================================================================
+   * Function      : loadTestStudents
+   * Module / Part : Inner Async Data Loader (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Loads allocated candidates and their live proctoring/screen
+   *                 state for a test, syncing any open screen monitor modal.
+   * Parameters    : {string} testId - Test identifier; {boolean} [silent=false] -
+   *                 Suppresses loading spinner during background polling.
+   * Returns       : {Promise<void>} Updates `allocatedStudents` and `screenModalStudent`.
+   * Conditions    :
+   *   - Condition 1: Only sets `studentsLoading(true)` when `!silent` is true.
+   *   - Condition 2: Syncs `screenModalStudent` with latest snapshot if modal is open.
+   *   - Condition 3: Populates sample candidates (`ALLOC-101`, `ALLOC-102`) if empty.
+   * Side Effects  : Calls `getOlympiadTestStudentsApi` and updates student/modal states.
+   * ============================================================================
+   */
   const loadTestStudents = async (testId, silent = false) => {
     if (!silent) setStudentsLoading(true);
     try {
@@ -353,6 +505,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   }, [currentView, selectedTest?.id]);
 
   // Sample default questions
+  /**
+   * ============================================================================
+   * Function      : getDefaultSampleQuestions
+   * Module / Part : Inner Factory Helper (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Returns a 5-item array of default Robotics Olympiad MCQs used
+   *                 to seed new tests or recover when a test has no questions yet.
+   * Parameters    : None.
+   * Returns       : {Array<Object>} Five preformatted MCQ objects with 4 marks each.
+   * Conditions    :
+   *   - Condition 1: Always produces 5 numbered questions (`questionNumber` 1 to 5).
+   *   - Condition 2: Each item includes 4 options, `correctOption`, `marks`, and explanation.
+   *   - Condition 3: Pure deterministic factory with no branching or external state.
+   * Side Effects  : None.
+   * ============================================================================
+   */
   const getDefaultSampleQuestions = () => [
     {
       questionNumber: 1,
@@ -397,6 +565,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   ];
 
   // Save / Update Test
+  /**
+   * ============================================================================
+   * Function      : handleSaveTest
+   * Module / Part : Inner Form Submit Handler (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Validates `testForm` and either updates an existing Olympiad
+   *                 test or creates a new one with default/current questions.
+   * Parameters    : {Event} e - Form submit event from Create/Edit Test modal.
+   * Returns       : {Promise<void>} Closes modal and reloads `testsList` on success.
+   * Conditions    :
+   *   - Condition 1: Blocks submission with error toast if `testForm.title.trim()` is empty.
+   *   - Condition 2: Calls `updateOlympiadTestApi` when `isEditingTest && testForm.id`.
+   *   - Condition 3: Falls back to `getDefaultSampleQuestions()` when creating with 0 questions.
+   * Side Effects  : Prevents default form submit; calls create/update test APIs and `loadTests`.
+   * ============================================================================
+   */
   const handleSaveTest = async (e) => {
     e.preventDefault();
     if (!testForm.title.trim()) {
@@ -424,6 +608,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   };
 
   // Delete Test
+  /**
+   * ============================================================================
+   * Function      : handleDeleteTest
+   * Module / Part : Inner Action Handler (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Prompts for confirmation and deletes an Olympiad test along
+   *                 with its questions and candidate records, resetting view if open.
+   * Parameters    : {string} testId - ID of test to delete; {string} title - Display title.
+   * Returns       : {Promise<void>} Refreshes tests list after deletion.
+   * Conditions    :
+   *   - Condition 1: Aborts immediately if `window.confirm(...)` returns false.
+   *   - Condition 2: Resets `currentView` to `tests-list` if deleting `selectedTest`.
+   *   - Condition 3: Catches deletion failures and displays an error toast.
+   * Side Effects  : Shows browser confirm dialog; calls `deleteOlympiadTestApi` and `loadTests`.
+   * ============================================================================
+   */
   const handleDeleteTest = async (testId, title) => {
     if (!window.confirm(`Are you sure you want to delete test "${title}"? This will delete all questions and candidate records.`)) {
       return;
@@ -443,6 +643,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   };
 
   // Add Single Question
+  /**
+   * ============================================================================
+   * Function      : handleAddSingleQuestion
+   * Module / Part : Inner Form Handler (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Validates the single-question editor inputs and appends the
+   *                 new MCQ item to `questionsList`, then resets the editor form.
+   * Parameters    : None (reads `singleQ` and `questionsList` from state).
+   * Returns       : {void} Updates `questionsList` and resets `singleQ`.
+   * Conditions    :
+   *   - Condition 1: Rejects empty `singleQ.questionText.trim()` with error toast.
+   *   - Condition 2: Rejects if any of the 4 `singleQ.options` is blank.
+   *   - Condition 3: Assigns sequential `questionNumber: questionsList.length + 1`.
+   * Side Effects  : Updates `questionsList`, clears `singleQ`, and triggers success toast.
+   * ============================================================================
+   */
   const handleAddSingleQuestion = () => {
     if (!singleQ.questionText.trim()) {
       showToast('error', 'Required Field', 'Please provide question text.');
@@ -475,6 +691,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   };
 
   // Save Bulk Questions from JSON or CSV
+  /**
+   * ============================================================================
+   * Function      : handleParseAndSaveBulk
+   * Module / Part : Inner Parser Handler (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Parses pasted JSON or CSV question banks, normalizes fields
+   *                 into the internal MCQ schema, and replaces `questionsList`.
+   * Parameters    : None (reads `bulkText` and updates `questionsList`/`bulkError`).
+   * Returns       : {void} Loads parsed questions or sets `bulkError` message.
+   * Conditions    :
+   *   - Condition 1: Sets `bulkError` and returns if `bulkText.trim()` is empty.
+   *   - Condition 2: Parses JSON when text starts with `[` or `{`, otherwise CSV lines >= 5 cols.
+   *   - Condition 3: Throws and captures format errors into `bulkError` if `parsed.length === 0`.
+   * Side Effects  : Updates `questionsList`, clears `bulkText`, switches mode to `single`.
+   * ============================================================================
+   */
   const handleParseAndSaveBulk = () => {
     setBulkError('');
     if (!bulkText.trim()) {
@@ -530,6 +762,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   };
 
   // Save Questions to Backend
+  /**
+   * ============================================================================
+   * Function      : handleSaveQuestionsToBackend
+   * Module / Part : Inner Async Save Handler (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Persists the current `questionsList` for `selectedTest` to the
+   *                 backend, closes the question modal, and refreshes the tests list.
+   * Parameters    : None (reads `selectedTest?.id` and `questionsList`).
+   * Returns       : {Promise<void>} Resolves after saving and reloading tests.
+   * Conditions    :
+   *   - Condition 1: Returns early without API call if `selectedTest?.id` is falsy.
+   *   - Condition 2: Closes `showQuestionModal` and reloads tests on success.
+   *   - Condition 3: Displays an error toast if `uploadOlympiadQuestionsApi` rejects.
+   * Side Effects  : Calls `uploadOlympiadQuestionsApi` and `loadTests`.
+   * ============================================================================
+   */
   const handleSaveQuestionsToBackend = async () => {
     if (!selectedTest?.id) return;
     try {
@@ -543,6 +791,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   };
 
   // Download Sample JSON / CSV Template
+  /**
+   * ============================================================================
+   * Function      : downloadSampleTemplate
+   * Module / Part : Inner Utility Helper (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Generates an in-memory JSON or CSV sample question bank and
+   *                 triggers a client-side file download for bulk upload reference.
+   * Parameters    : {string} format - Desired template format (`'json'` or `'csv'`).
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Builds formatted JSON sample array when `format === 'json'`.
+   *   - Condition 2: Builds CSV header + 2 sample rows for any non-JSON format.
+   *   - Condition 3: Revokes created object URL immediately after triggering click.
+   * Side Effects  : Creates Blob URL, appends/clicks/removes anchor in `document.body`.
+   * ============================================================================
+   */
   const downloadSampleTemplate = (format) => {
     let content = '';
     let filename = '';
@@ -588,6 +852,23 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   };
 
   // Allocate Student(s) to Test
+  /**
+   * ============================================================================
+   * Function      : handleAllocateStudents
+   * Module / Part : Inner Async Allocation Handler (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Allocates either selected registered students or a manually
+   *                 entered student to the active test with unique access codes.
+   * Parameters    : None (reads `allocationMode`, `selectedRegStudents`, `manualStudent`).
+   * Returns       : {Promise<void>} Closes allocation modal and reloads roster/tests.
+   * Conditions    :
+   *   - Condition 1: Returns early if `selectedTest?.id` is missing.
+   *   - Condition 2: In `import` mode, requires at least 1 selected student; in `manual`,
+   *                  requires both `studentName` and `studentEmail`.
+   *   - Condition 3: Synthesizes fallback email/school/grade defaults for imported records.
+   * Side Effects  : Calls `allocateOlympiadStudentsApi`, `loadTestStudents`, and `loadTests`.
+   * ============================================================================
+   */
   const handleAllocateStudents = async () => {
     if (!selectedTest?.id) return;
 
@@ -629,6 +910,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   };
 
   // Admin Action 1: Edit / Extend Time for Technical Error
+  /**
+   * ============================================================================
+   * Function      : handleSaveStudentTime
+   * Module / Part : Inner Proctoring Control Handler (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Saves additional or exact remaining exam minutes for a
+   *                 candidate impacted by technical disruptions, with audit notes.
+   * Parameters    : None (reads `actionStudent?.id` and `timeEditForm` from state).
+   * Returns       : {Promise<void>} Closes time modal and reloads student roster.
+   * Conditions    :
+   *   - Condition 1: Returns early if `actionStudent?.id` is unavailable.
+   *   - Condition 2: Parses `additionalMinutes` and optional `exactMinutes` as base-10 ints.
+   *   - Condition 3: Catches API errors and surfaces failure message via toast.
+   * Side Effects  : Calls `editStudentTimeApi` and `loadTestStudents`.
+   * ============================================================================
+   */
   const handleSaveStudentTime = async () => {
     if (!actionStudent?.id) return;
 
@@ -649,6 +946,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   };
 
   // Admin Action 2: Toggle / Approve Resume for Technical Glitch
+  /**
+   * ============================================================================
+   * Function      : handleToggleResume
+   * Module / Part : Inner Proctoring Control Handler (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Toggles a candidate's `resumeAllowed` permission to pardon
+   *                 blocks or allow re-entry after crashes, updating UI immediately.
+   * Parameters    : {Object} student - Candidate session record to toggle resume for.
+   * Returns       : {Promise<void>} Updates `allocatedStudents` and shows status toast.
+   * Conditions    :
+   *   - Condition 1: Inverts `student.resumeAllowed` to determine target `newResumeState`.
+   *   - Condition 2: Sets status to `'RESUME_ALLOWED'` when enabled or `'PAUSED'` when off.
+   *   - Condition 3: Catches API errors and reports failure without corrupting state.
+   * Side Effects  : Calls `resumeStudentTestApi` and optimistically updates `allocatedStudents`.
+   * ============================================================================
+   */
   const handleToggleResume = async (student) => {
     const newResumeState = !student.resumeAllowed;
     try {
@@ -677,6 +990,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   };
 
   // Admin Action 3: Complete Reset of Test Session
+  /**
+   * ============================================================================
+   * Function      : handleResetTestSession
+   * Module / Part : Inner Proctoring Control Handler (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Confirms with the administrator and completely resets a
+   *                 candidate's test session to `NOT_STARTED`, clearing answers.
+   * Parameters    : {Object} student - Candidate session record to reset.
+   * Returns       : {Promise<void>} Reloads student roster after reset succeeds.
+   * Conditions    :
+   *   - Condition 1: Aborts if `window.confirm(...)` is cancelled by the admin.
+   *   - Condition 2: Passes fixed audit note `'Admin performed full session reset'`.
+   *   - Condition 3: Displays error toast if `resetStudentTestApi` rejects.
+   * Side Effects  : Displays browser confirmation; calls `resetStudentTestApi` and `loadTestStudents`.
+   * ============================================================================
+   */
   const handleResetTestSession = async (student) => {
     if (!window.confirm(`Are you sure you want to reset the test for ${student.studentName} (${student.accessCode})? This will clear all submitted answers and reset the timer so the student can start fresh.`)) {
       return;
@@ -695,6 +1024,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   };
 
   // Copy candidate link / code to clipboard
+  /**
+   * ============================================================================
+   * Function      : handleCopyAccessCode
+   * Module / Part : Inner Clipboard Helper (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Copies a candidate's unique access code along with the direct
+   *                 exam portal URL to the system clipboard and notifies the admin.
+   * Parameters    : {string} code - Candidate's unique Olympiad access code.
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Constructs exam URL from `window.location.origin` and hash route.
+   *   - Condition 2: Formats clipboard string with both code and `(Exam Link: ...)`.
+   *   - Condition 3: Triggers an `info` toast confirming the copied access code.
+   * Side Effects  : Writes text via `navigator.clipboard.writeText` and calls `showToast`.
+   * ============================================================================
+   */
   const handleCopyAccessCode = (code) => {
     const candidateLink = `${window.location.origin}/#/olympiad-exam?code=${code}`;
     navigator.clipboard.writeText(`${code} (Exam Link: ${candidateLink})`);
@@ -702,6 +1047,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   };
 
   // Certificate Template Upload Handler
+  /**
+   * ============================================================================
+   * Function      : handleCertTemplateFileChange
+   * Module / Part : Inner File Input Handler (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Validates the chosen certificate template file is an image
+   *                 and reads it as a base64 Data URL into `certTemplatePreview`.
+   * Parameters    : {Event} e - File `<input>` change event with selected file.
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Returns early if `e.target.files?.[0]` is undefined.
+   *   - Condition 2: Rejects non-image MIME types (`!file.type.startsWith('image/')`).
+   *   - Condition 3: Updates `certTemplatePreview` asynchronously on `FileReader.onload`.
+   * Side Effects  : Reads local file via `FileReader.readAsDataURL` and updates preview state.
+   * ============================================================================
+   */
   const handleCertTemplateFileChange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -717,6 +1078,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   };
 
   // Save Certificate Template to Backend
+  /**
+   * ============================================================================
+   * Function      : handleSaveCertTemplate
+   * Module / Part : Inner Async Save Handler (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Uploads the selected or preset certificate template image to
+   *                 the backend for `selectedTest` and syncs local test states.
+   * Parameters    : None (reads `selectedTest?.id` and `certTemplatePreview`).
+   * Returns       : {Promise<void>} Closes modal and displays confirmation toast.
+   * Conditions    :
+   *   - Condition 1: Aborts immediately if `selectedTest?.id` is missing.
+   *   - Condition 2: Updates both `selectedTest` and `testsList` with the new template.
+   *   - Condition 3: Resets `isSavingCertTemplate` in `finally` regardless of outcome.
+   * Side Effects  : Calls `uploadCertTemplateApi`; updates `selectedTest`, `testsList`, and modal state.
+   * ============================================================================
+   */
   const handleSaveCertTemplate = async () => {
     if (!selectedTest?.id) return;
     setIsSavingCertTemplate(true);
@@ -734,6 +1111,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   };
 
   // Issue / Revoke Student Certificate
+  /**
+   * ============================================================================
+   * Function      : handleToggleCertificateIssue
+   * Module / Part : Inner Async Certificate Handler (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Toggles `certificateIssued` for a candidate on the backend and
+   *                 updates both the roster row and open Result modal if matched.
+   * Parameters    : {Object} student - Candidate record whose certificate status toggles.
+   * Returns       : {Promise<void>} Updates local states and shows toast feedback.
+   * Conditions    :
+   *   - Condition 1: Computes `newStatus = !student.certificateIssued`.
+   *   - Condition 2: Syncs `resultModalStudent` if its `id` matches `student.id`.
+   *   - Condition 3: Catches errors to show error toast and resets `isIssuingCert`.
+   * Side Effects  : Calls `issueCertificateApi`; mutates `allocatedStudents` and `resultModalStudent`.
+   * ============================================================================
+   */
   const handleToggleCertificateIssue = async (student) => {
     const newStatus = !student.certificateIssued;
     setIsIssuingCert(true);
@@ -754,6 +1147,22 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
   };
 
   // Update Student Skill Sheet with Olympiad Test Performance
+  /**
+   * ============================================================================
+   * Function      : handleUpdateSkillSheet
+   * Module / Part : Inner Skill Portfolio Handler (`OlympiadTestManager`)
+   * Used In Pages : `/admin`, `/technik-portal` (`TechnikPortal.jsx`)
+   * Description   : Computes cognitive competency scores from a candidate's test
+   *                 performance and persists them to `localStorage` for Skill Compass.
+   * Parameters    : {Object} student - Candidate record containing score and metadata.
+   * Returns       : {void} Updates `allocatedStudents` and triggers status toast.
+   * Conditions    :
+   *   - Condition 1: Defaults `score` to `80` and `totalMarks` to `100` if omitted.
+   *   - Condition 2: Safely parses existing `technik_portfolio_<id>` and `technik_registrations`.
+   *   - Condition 3: Matches registration entries by `studentName` or `id` when updating.
+   * Side Effects  : Writes `technik_portfolio_<id>` and `technik_registrations` in `localStorage`.
+   * ============================================================================
+   */
   const handleUpdateSkillSheet = (student) => {
     try {
       const score = student.score !== undefined ? student.score : 80;

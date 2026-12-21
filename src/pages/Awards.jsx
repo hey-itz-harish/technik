@@ -18,6 +18,25 @@ import {
   Shield
 } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : Awards
+ * Module / Part : Page Component (Awards.jsx)
+ * Used In Pages : /awards (rendered inside AppContent in App.jsx)
+ * Description   : Renders the Technik Pride Award showcase page, featuring the
+ *                 animated hero banner with 3-star stage display, 4-column
+ *                 highlight stats bar, Dr. A.P.J. Abdul Kalam quote card,
+ *                 objectives list, 5-step selection process, awards/recognition
+ *                 breakdown, and key student/school benefits.
+ * Parameters    : None (uses local static styles and kalamSpeechPhoto asset)
+ * Returns       : JSX element containing the complete Awards & Recognition page
+ * Conditions    :
+ *   - Condition 1: Injects responsive CSS media queries into document.head at module load
+ *   - Condition 2: Renders static 5-step selection workflow and 3-tier recognition cards
+ *   - Condition 3: Uses inline style tokens with responsive class hooks for <=1023px and <=640px
+ * Side Effects  : Appends a <style> element to document.head on module evaluation
+ * ============================================================================
+ */
 export default function Awards() {
   return (
     <div style={styles.page}>

@@ -1,5 +1,27 @@
 import React, { useEffect, useRef } from 'react';
 
+/**
+ * ============================================================================
+ * Function      : ThumbnailItem
+ * Module / Part : Page Thumbnail Renderer (ThumbnailSidebar)
+ * Used In Pages : /schools, /admin, /technik-portal (SecurePdfViewer.jsx -> ThumbnailSidebar)
+ * Description   : Memoized thumbnail button that renders a scaled-down canvas preview
+ *                 of a single PDF page and highlights when it matches the active page.
+ * Parameters    : {object} props - Component props
+ *                 {object} props.pdfDoc - Loaded pdf.js PDFDocumentProxy instance
+ *                 {number} props.pageNum - 1-based page number to render in thumbnail form
+ *                 {boolean} props.isActive - Whether this thumbnail represents the current page
+ *                 {number} props.rotation - Current document rotation in degrees
+ *                 {Function} props.onSelect - Callback invoked with pageNum when thumbnail is clicked
+ *                 {boolean} props.isLight - Whether light theme styling is active
+ * Returns       : {JSX.Element} Interactive thumbnail button with non-draggable canvas and page label
+ * Conditions    :
+ *   - Condition 1: Exits render effect early if !pdfDoc || !canvasRef.current
+ *   - Condition 2: Computes thumbScale normalized to 128px target width guarded by Math.max(1, base.width)
+ *   - Condition 3: Cancels active pdf.js render task and skips state/DOM updates when unmounted or cancelled
+ * Side Effects  : Draws scaled PDF page onto local canvas element and blocks drag/contextmenu events
+ * ============================================================================
+ */
 const ThumbnailItem = React.memo(function ThumbnailItem({ pdfDoc, pageNum, isActive, rotation, onSelect, isLight }) {
   const canvasRef = useRef(null);
 
@@ -83,6 +105,28 @@ const ThumbnailItem = React.memo(function ThumbnailItem({ pdfDoc, pageNum, isAct
   );
 });
 
+/**
+ * ============================================================================
+ * Function      : ThumbnailSidebar
+ * Module / Part : Page Thumbnails Sidebar (ThumbnailSidebar)
+ * Used In Pages : /schools, /admin, /technik-portal (SecurePdfViewer.jsx)
+ * Description   : Memoized sidebar list generating a ThumbnailItem preview for every
+ *                 page in the opened PDF document to support quick visual navigation.
+ * Parameters    : {object} props - Component props
+ *                 {object} props.pdfDoc - Loaded pdf.js PDFDocumentProxy instance
+ *                 {number} props.numPages - Total number of pages in the PDF document
+ *                 {number} props.currentPage - Currently active 1-based page number
+ *                 {number} props.rotation - Current rotation angle in degrees
+ *                 {Function} props.onSelectPage - Callback invoked with selected page number
+ *                 {string} props.theme - Active reader theme ('light' or 'dark')
+ * Returns       : {JSX.Element} Vertical stack of ThumbnailItem components
+ * Conditions    :
+ *   - Condition 1: Derives isLight strictly from theme === 'light'
+ *   - Condition 2: Safely handles falsy numPages by falling back to length 0 via numPages || 0
+ *   - Condition 3: Marks ThumbnailItem active only when p === currentPage
+ * Side Effects  : None (delegates page selection and canvas rendering to ThumbnailItem)
+ * ============================================================================
+ */
 const ThumbnailSidebar = React.memo(function ThumbnailSidebar({ pdfDoc, numPages, currentPage, rotation, onSelectPage, theme }) {
   const isLight = theme === 'light';
   const pages = Array.from({ length: numPages || 0 }, (_, idx) => idx + 1);

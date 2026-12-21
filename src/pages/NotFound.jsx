@@ -2,6 +2,23 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { Home, Compass, GraduationCap } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : NotFound
+ * Module / Part : Page Component (NotFound.jsx)
+ * Used In Pages : * fallback catch-all route (rendered inside AppContent in App.jsx)
+ * Description   : Renders the 404 Page Not Found error view with quick navigation
+ *                 links back to Home (/), For Schools (/for-schools), Explore
+ *                 Programs (/catalog), and Contact Support (/contact).
+ * Parameters    : None (uses local static styles and react-router-dom Link)
+ * Returns       : JSX element presenting the centered 404 error card
+ * Conditions    :
+ *   - Condition 1: Displayed for any unmatched route falling through to '*' in App.jsx
+ *   - Condition 2: Provides primary link to '/' and secondary links to '/for-schools' and '/catalog'
+ *   - Condition 3: Includes a support link routing to '/contact'
+ * Side Effects  : None
+ * ============================================================================
+ */
 export default function NotFound() {
   return (
     <div style={styles.container}>

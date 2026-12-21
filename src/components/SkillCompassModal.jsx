@@ -44,6 +44,21 @@ import {
   uploadNominationDocumentApi
 } from '../services/api';
 
+/**
+ * ============================================================================
+ * Function      : SkillCompassModal
+ * Module / Part : SkillCompassModal Component
+ * Used In Pages : /schools (Schools.jsx), /skill-compass (SkillCompass.jsx)
+ * Description   : Modal workspace for managing a student's Pride Award portfolio, uploading project files and photos, processing Razorpay unlock payments, and viewing the 6-dimension Skill Compass Report.
+ * Parameters    : Props { student, onClose, onUpdated } and internal modal/portfolio state hooks
+ * Returns       : Rendered JSX modal with Portfolio, Payment Gateway, and Skill Compass Report tabs
+ * Conditions    :
+ *   - Condition 1: Computes isUnlocked when portfolio.paymentStatus is 'PAID' or 'UNLOCKED'
+ *   - Condition 2: Displays loading indicator while fetching portfolio; switches views via activeTab
+ *   - Condition 3: Gates the Skill Compass Report behind an unlock prompt when isUnlocked is false
+ * Side Effects  : Fetches student portfolio on student change and coordinates file uploads, Razorpay checkout, clipboard copy, and printing
+ * ============================================================================
+ */
 export default function SkillCompassModal({ student, onClose, onUpdated }) {
   // Active internal tab: 'portfolio' | 'payment' | 'report' | 'certificate'
   const [activeTab, setActiveTab] = useState('portfolio');
@@ -89,6 +104,21 @@ export default function SkillCompassModal({ student, onClose, onUpdated }) {
     razorpayKeyId: ''
   });
 
+  /**
+   * ============================================================================
+   * Function      : showToast
+   * Module / Part : SkillCompassModal Component Helper
+   * Used In Pages : /schools (Schools.jsx -> SkillCompassModal.jsx), /skill-compass
+   * Description   : Displays a temporary toast notification banner in the modal and auto-dismisses it after 4.5 seconds.
+   * Parameters    : type ('success' | 'error' | 'info'), title (string), message (string)
+   * Returns       : void (updates toast state and schedules dismissal timer)
+   * Conditions    :
+   *   - Condition 1: Tags each toast with a timestamp id (Date.now())
+   *   - Condition 2: Clears toast after 4500ms only if prev?.title still matches title
+   *   - Condition 3: Preserves newer toast notifications whose title differs when the timer fires
+   * Side Effects  : Updates toast React state and starts a 4500ms setTimeout timer
+   * ============================================================================
+   */
   const showToast = (type, title, message) => {
     setToast({ type, title, message, id: Date.now() });
     setTimeout(() => {
@@ -101,6 +131,21 @@ export default function SkillCompassModal({ student, onClose, onUpdated }) {
     if (!student?.id) return;
     let isMounted = true;
 
+    /**
+     * ============================================================================
+     * Function      : loadPortfolio
+     * Module / Part : SkillCompassModal Effect Helper
+     * Used In Pages : /schools (Schools.jsx -> SkillCompassModal.jsx), /skill-compass
+     * Description   : Asynchronously loads the student's portfolio record from the backend and initializes modal state and default tab.
+     * Parameters    : None (reads student and isMounted flag from useEffect closure)
+     * Returns       : Promise<void> populating portfolio state and unlocking report tab when paid
+     * Conditions    :
+     *   - Condition 1: Applies response fields only when isMounted && res && res.portfolio is truthy
+     *   - Condition 2: Generates fallback registrationNumber and resolves razorpayKeyId from env or default test key
+     *   - Condition 3: Switches activeTab to 'report' if paymentStatus is 'PAID' or 'UNLOCKED'; resets loading if isMounted
+     * Side Effects  : Calls getStudentPortfolioApi(student.id) and updates loading, portfolio, and activeTab state
+     * ============================================================================
+     */
     async function loadPortfolio() {
       setLoading(true);
       try {
@@ -136,11 +181,41 @@ export default function SkillCompassModal({ student, onClose, onUpdated }) {
   }, [student]);
 
   // Handle Text Field Change
+  /**
+   * ============================================================================
+   * Function      : handleChange
+   * Module / Part : SkillCompassModal Event Handler
+   * Used In Pages : /schools (Schools.jsx -> SkillCompassModal.jsx), /skill-compass
+   * Description   : Updates a single text or scalar property in the student's portfolio form state.
+   * Parameters    : field (string key on portfolio state), value (any updated field value)
+   * Returns       : void (updates portfolio state immutably)
+   * Conditions    :
+   *   - Condition 1: Preserves all existing portfolio properties via functional state spread
+   *   - Condition 2: Updates only the dynamically keyed [field] property
+   *   - Condition 3: Applies synchronously on controlled input change events
+   * Side Effects  : Updates portfolio React state
+   * ============================================================================
+   */
   const handleChange = (field, value) => {
     setPortfolio(prev => ({ ...prev, [field]: value }));
   };
 
   // Handle Project Document Upload
+  /**
+   * ============================================================================
+   * Function      : handleProjectFileUpload
+   * Module / Part : SkillCompassModal Event Handler
+   * Used In Pages : /schools (Schools.jsx -> SkillCompassModal.jsx), /skill-compass
+   * Description   : Uploads a supporting project document file and updates portfolio.projectFile with the returned path.
+   * Parameters    : e (React file input ChangeEvent)
+   * Returns       : Promise<void> handling upload progress, state update, and toast feedback
+   * Conditions    :
+   *   - Condition 1: Returns early if e.target.files?.[0] is undefined
+   *   - Condition 2: Updates portfolio.projectFile and shows success toast when res && res.filePath exists
+   *   - Condition 3: Displays error toast on exception and resets uploadingDoc to false in finally block
+   * Side Effects  : Calls uploadNominationDocumentApi, updates uploadingDoc and portfolio state, invokes showToast
+   * ============================================================================
+   */
   const handleProjectFileUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -160,6 +235,21 @@ export default function SkillCompassModal({ student, onClose, onUpdated }) {
   };
 
   // Handle Student Photograph Upload
+  /**
+   * ============================================================================
+   * Function      : handleStudentPhotoUpload
+   * Module / Part : SkillCompassModal Event Handler
+   * Used In Pages : /schools (Schools.jsx -> SkillCompassModal.jsx), /skill-compass
+   * Description   : Uploads a student photograph image and stores its returned path in portfolio.studentPhoto.
+   * Parameters    : e (React file input ChangeEvent)
+   * Returns       : Promise<void> handling photo upload state and toast notification
+   * Conditions    :
+   *   - Condition 1: Returns early if e.target.files?.[0] is undefined
+   *   - Condition 2: Updates portfolio.studentPhoto and shows success toast when res && res.filePath is returned
+   *   - Condition 3: Displays error toast on failure and resets uploadingPhoto to false in finally block
+   * Side Effects  : Calls uploadNominationDocumentApi, updates uploadingPhoto and portfolio state, invokes showToast
+   * ============================================================================
+   */
   const handleStudentPhotoUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -179,6 +269,21 @@ export default function SkillCompassModal({ student, onClose, onUpdated }) {
   };
 
   // Save Text & File Data
+  /**
+   * ============================================================================
+   * Function      : handleSavePortfolio
+   * Module / Part : SkillCompassModal Event Handler
+   * Used In Pages : /schools (Schools.jsx -> SkillCompassModal.jsx), /skill-compass
+   * Description   : Persists the student's portfolio text fields and uploaded file references to the backend.
+   * Parameters    : e (optional React FormEvent); reads student.id, portfolio, and onUpdated
+   * Returns       : Promise<void> saving portfolio data and notifying parent callback
+   * Conditions    :
+   *   - Condition 1: Safely invokes e?.preventDefault() when triggered from form submission
+   *   - Condition 2: Invokes onUpdated() callback only when provided by parent after save succeeds
+   *   - Condition 3: Displays error toast on API failure and resets saving to false in finally block
+   * Side Effects  : Calls saveStudentPortfolioApi, triggers showToast, invokes onUpdated, updates saving state
+   * ============================================================================
+   */
   const handleSavePortfolio = async (e) => {
     e?.preventDefault();
     setSaving(true);
@@ -204,6 +309,21 @@ export default function SkillCompassModal({ student, onClose, onUpdated }) {
   };
 
   // Razorpay Checkout Trigger
+  /**
+   * ============================================================================
+   * Function      : handlePayWithRazorpay
+   * Module / Part : SkillCompassModal Payment Handler
+   * Used In Pages : /schools (Schools.jsx -> SkillCompassModal.jsx), /skill-compass
+   * Description   : Loads the Razorpay checkout SDK, creates a backend payment order for Rs. 499, opens Razorpay checkout, and verifies the completed payment.
+   * Parameters    : None (reads student.id, portfolio, onUpdated from component scope)
+   * Returns       : Promise<void> managing payment lifecycle and unlocking the Skill Compass Report
+   * Conditions    :
+   *   - Condition 1: Throws if loadRazorpayScript() fails, orderRes.orderId is missing, or Razorpay activeKey is unconfigured
+   *   - Condition 2: Validates razorpay_payment_id and razorpay_signature before calling verifyRazorpayPaymentApi
+   *   - Condition 3: Handles window.Razorpay missing, payment.failed, modal.ondismiss, and caught errors with toast alerts
+   * Side Effects  : Injects Razorpay script, calls createRazorpayOrderApi and verifyRazorpayPaymentApi, opens window.Razorpay modal, updates state
+   * ============================================================================
+   */
   const handlePayWithRazorpay = async () => {
     setPaying(true);
     try {
@@ -301,6 +421,21 @@ export default function SkillCompassModal({ student, onClose, onUpdated }) {
   };
 
   // Copy shareable report link
+  /**
+   * ============================================================================
+   * Function      : handleCopyShareLink
+   * Module / Part : SkillCompassModal Event Handler
+   * Used In Pages : /schools (Schools.jsx -> SkillCompassModal.jsx), /skill-compass
+   * Description   : Constructs the public Skill Compass report URL and copies it to the user's clipboard.
+   * Parameters    : None (reads portfolio.registrationNumber and student.id from component scope)
+   * Returns       : void (writes URL to clipboard and shows temporary copied feedback)
+   * Conditions    :
+   *   - Condition 1: Uses portfolio.registrationNumber as report query param with student.id fallback
+   *   - Condition 2: Sets copySuccess to true and triggers an info toast notification
+   *   - Condition 3: Resets copySuccess back to false after 3000ms
+   * Side Effects  : Writes to navigator.clipboard, calls showToast, schedules a 3000ms setTimeout
+   * ============================================================================
+   */
   const handleCopyShareLink = () => {
     const shareUrl = `${window.location.origin}/awards?report=${portfolio.registrationNumber || student.id}`;
     navigator.clipboard.writeText(shareUrl);
@@ -310,6 +445,21 @@ export default function SkillCompassModal({ student, onClose, onUpdated }) {
   };
 
   // Print/Download trigger
+  /**
+   * ============================================================================
+   * Function      : handlePrintDocument
+   * Module / Part : SkillCompassModal Event Handler
+   * Used In Pages : /schools (Schools.jsx -> SkillCompassModal.jsx), /skill-compass
+   * Description   : Triggers browser printing for downloading or printing the Skill Compass report, certificate, or 1-page summary.
+   * Parameters    : docType (string document type identifier such as 'report', 'certificate', or 'summary')
+   * Returns       : void (invokes browser print dialog)
+   * Conditions    :
+   *   - Condition 1: Accepts docType indicating which document download action triggered the print dialog
+   *   - Condition 2: Executes window.print() uniformly across all supported docType values
+   *   - Condition 3: Relies on active browser window print support
+   * Side Effects  : Calls window.print()
+   * ============================================================================
+   */
   const handlePrintDocument = (docType) => {
     window.print();
   };
@@ -330,6 +480,21 @@ export default function SkillCompassModal({ student, onClose, onUpdated }) {
   const cy = 150;
   const r = 90;
 
+  /**
+   * ============================================================================
+   * Function      : getCoordinates
+   * Module / Part : SkillCompassModal Radar Geometry Helper
+   * Used In Pages : /schools (Schools.jsx -> SkillCompassModal.jsx), /skill-compass
+   * Description   : Converts a radar chart dimension index and 0-to-5 score into 2D SVG (x, y) coordinates.
+   * Parameters    : index (number vertex index 0-5), value (number score 0-5); reads cx, cy, r constants
+   * Returns       : { x: number, y: number } SVG point coordinates
+   * Conditions    :
+   *   - Condition 1: Rotates axes around 6 equal sectors starting at the top (-Math.PI / 2)
+   *   - Condition 2: Scales radial distance proportionally as (value / 5) * r
+   *   - Condition 3: Translates polar coordinates relative to radar center (cx, cy)
+   * Side Effects  : None (pure coordinate calculation)
+   * ============================================================================
+   */
   const getCoordinates = (index, value) => {
     const angle = (index * 2 * Math.PI) / 6 - Math.PI / 2;
     const distance = (value / 5) * r;

@@ -59,6 +59,21 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
 ).toString();
 
 let sharedPdfWorker = null;
+/**
+ * ============================================================================
+ * Function      : warmPdfEngine
+ * Module / Part : SecurePdfViewer / PDF.js Worker Bootstrapper
+ * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+ * Description   : Lazily initializes and caches a singleton pdfjsLib.PDFWorker instance so protected PDFs parse off the main thread without CDN dependencies.
+ * Parameters    : None (reads module-level sharedPdfWorker reference and global window check)
+ * Returns       : PDFWorker | null — the active shared pdfjsLib.PDFWorker instance, or null in non-browser/SSR environments
+ * Conditions    :
+ *   - Condition 1: Returns null immediately when typeof window === 'undefined' (SSR/non-DOM guard).
+ *   - Condition 2: Instantiates a new PDFWorker('technik-pdf-worker') only if sharedPdfWorker is null or already destroyed.
+ *   - Condition 3: Reuses the existing healthy worker across repeated document opens to avoid worker startup overhead.
+ * Side Effects  : Allocates/caches module-scoped Web Worker (sharedPdfWorker) via pdfjsLib.PDFWorker.
+ * ============================================================================
+ */
 export function warmPdfEngine() {
   if (typeof window === 'undefined') return null;
   if (!sharedPdfWorker || sharedPdfWorker.destroyed) {
@@ -67,6 +82,21 @@ export function warmPdfEngine() {
   return sharedPdfWorker;
 }
 
+/**
+ * ============================================================================
+ * Function      : formatBytesShort
+ * Module / Part : SecurePdfViewer / Formatting Helper
+ * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+ * Description   : Formats raw byte counts into human-readable KB or MB strings for the streaming download progress indicator.
+ * Parameters    : bytes (number) — total or loaded byte count from the protected PDF stream
+ * Returns       : string — formatted size label (e.g., '0 KB', '256 KB', or '2.4 MB')
+ * Conditions    :
+ *   - Condition 1: Returns '0 KB' if bytes is falsy or <= 0.
+ *   - Condition 2: Formats values >= 1 MB (1024 * 1024 bytes) in megabytes with 1 decimal place.
+ *   - Condition 3: Formats smaller positive values in rounded kilobytes with a minimum floor of '1 KB'.
+ * Side Effects  : None (pure formatting helper).
+ * ============================================================================
+ */
 function formatBytesShort(bytes) {
   if (!bytes || bytes <= 0) return '0 KB';
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -74,12 +104,19 @@ function formatBytesShort(bytes) {
 }
 
 /**
- * SecurePdfViewer renders PDFs via short-lived (60s) tokens onto canvas pixels only
- * (no TextLayer/AnnotationLayer), burns the viewer's identity watermark onto every page,
- * and enforces capture deterrence overlays (blur on focus loss / visibility hidden / PrintScreen).
- *
- * Note: Web pages cannot prevent OS-level screenshots, screen recording, or phone cameras.
- * These controls act as capture deterrence alongside canvas watermarking for traceability.
+ * ============================================================================
+ * Function      : SecurePdfViewer
+ * Module / Part : SecurePdfViewer / Protected Canvas PDF Reader Component
+ * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx), SecurePdfReaderModal.jsx
+ * Description   : Renders protected PDFs via short-lived (60s) view tokens onto canvas pixels only (no TextLayer/AnnotationLayer), burns the viewer's identity watermark onto every page, and enforces capture deterrence overlays (blur on focus loss, visibility hidden, PrintScreen, and screen-share blocking). Note: Web pages cannot prevent OS-level screenshots, screen recording, or phone cameras; these controls act as capture deterrence alongside canvas watermarking for traceability.
+ * Parameters    : { documentId, viewerLabel = 'Authorized Viewer', title = 'Protected Document', subtitle = '', forAdmin = false, onClose }
+ * Returns       : JSX.Element — fixed full-viewport protected PDF reader UI with toolbar, sidebar, canvas viewport, overlays, and dialogs
+ * Conditions    :
+ *   - Condition 1: Requires documentId to fetch a 60s view token and stream PDF bytes; displays an error alert if missing or access is denied.
+ *   - Condition 2: Uses forAdmin flag to route token/byte requests to admin or school endpoints and falls back to watermarkMeta or 'Authorized Viewer' for watermarking.
+ *   - Condition 3: Obscures viewport and logs security events via logStudyMaterialSecurityEventApi on PrintScreen, capture shortcuts, window blur, hidden visibility, or getDisplayMedia calls.
+ * Side Effects  : Fetches view tokens and PDF bytes, renews view token every 45s, runs 4s liveStamp clock, persists theme in localStorage, overrides window.print & navigator.mediaDevices.getDisplayMedia, binds global keyboard/focus/fullscreen listeners, and destroys pdf.js documents on unmount.
+ * ============================================================================
  */
 export default function SecurePdfViewer({
   documentId,
@@ -150,6 +187,21 @@ export default function SecurePdfViewer({
     writeThemePref(typeof window !== 'undefined' ? window.localStorage : null, theme);
   }, [theme]);
 
+  /**
+   * ============================================================================
+   * Function      : loadPdfFromBytes
+   * Module / Part : SecurePdfViewer / PDF Byte Loader Callback
+   * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+   * Description   : Destroys any prior pdf.js document instance, initializes a new pdfjsLib.getDocument task from raw PDF bytes with script evaluation disabled, wires password prompts, and stores document state.
+   * Parameters    : byteSource (ArrayBuffer | Uint8Array), isCancelled (() => boolean) — cancellation predicate checked after async PDF load
+   * Returns       : Promise<PDFDocumentProxy | null> — loaded pdf.js document proxy or null if cancelled/errored
+   * Conditions    :
+   *   - Condition 1: Destroys existing pdfDocRef.current before parsing new bytes and normalizes byteSource into a Uint8Array.
+   *   - Condition 2: Triggers passwordModal with an incorrect-password message when loadedTask.onPassword fires with PasswordResponses.INCORRECT_PASSWORD.
+   *   - Condition 3: Aborts cleanly and destroys doc if isCancelled() is true; maps InvalidPDFException to a corrupt-PDF message in errorMsg.
+   * Side Effects  : Mutates pdfDocRef, resets loading/error/password/outline/page states, and invokes warmPdfEngine().
+   * ============================================================================
+   */
   const loadPdfFromBytes = useCallback(async (byteSource, isCancelled = () => false) => {
     setLoading(true);
     setLoadingStage('initializing');
@@ -321,6 +373,21 @@ export default function SecurePdfViewer({
     };
   }, []);
 
+  /**
+   * ============================================================================
+   * Function      : handleCloseReader
+   * Module / Part : SecurePdfViewer / Reader Close Handler
+   * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+   * Description   : Idempotently closes the secure PDF viewer, aborting any in-flight token/stream request, exiting fullscreen if active, and invoking the parent onClose callback.
+   * Parameters    : None (reads closingRef, abortControllerRef, and onClose prop)
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Guards against duplicate execution using closingRef.current so fullscreen exit and Escape do not double-close.
+   *   - Condition 2: Calls document.exitFullscreen() only when document.fullscreenElement is currently active.
+   *   - Condition 3: Invokes onClose() only when provided by the parent component.
+   * Side Effects  : Sets closingRef.current = true, aborts abortControllerRef.current, exits browser fullscreen, and calls onClose.
+   * ============================================================================
+   */
   const handleCloseReader = useCallback(() => {
     if (closingRef.current) return;
     closingRef.current = true;
@@ -331,11 +398,41 @@ export default function SecurePdfViewer({
     if (onClose) onClose();
   }, [onClose]);
 
+  /**
+   * ============================================================================
+   * Function      : handleVisiblePage
+   * Module / Part : SecurePdfViewer / Continuous Scroll Page Sync Handler
+   * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+   * Description   : Synchronizes the active page number and toolbar page input when a page enters visibility in continuous scroll mode.
+   * Parameters    : visiblePg (number) — 1-based page index reported by PdfPageCanvas intersection logic
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Passed to PdfPageCanvas only when viewMode === 'continuous'.
+   *   - Condition 2: Updates both numeric pageNum and stringified pageInput together to keep toolbar display consistent.
+   *   - Condition 3: Preserves a stable function reference via empty dependency array in useCallback.
+   * Side Effects  : Updates React state (pageNum, pageInput).
+   * ============================================================================
+   */
   const handleVisiblePage = useCallback((visiblePg) => {
     setPageNum(visiblePg);
     setPageInput(String(visiblePg));
   }, []);
 
+  /**
+   * ============================================================================
+   * Function      : goToPage
+   * Module / Part : SecurePdfViewer / Page Navigation Helper
+   * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+   * Description   : Navigates to a target PDF page by clamping it within valid document bounds, updating page state, and scrolling smoothly to the page element in continuous mode.
+   * Parameters    : target (number | string) — requested 1-based page number from buttons, input, swipe, keyboard, or outline
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Clamps target between 1 and (numPages || 1) using clampPage.
+   *   - Condition 2: Smooth-scrolls to [data-page-number="<clamped>"] only when viewMode === 'continuous' and viewportRef.current exists.
+   *   - Condition 3: Safely skips DOM scrolling when the target page element is not yet mounted or in single/spread mode.
+   * Side Effects  : Updates pageNum and pageInput states; may trigger smooth DOM scrolling on viewportRef.
+   * ============================================================================
+   */
   const goToPage = useCallback(
     (target) => {
       const clamped = clampPage(target, numPages || 1);
@@ -351,6 +448,21 @@ export default function SecurePdfViewer({
     [numPages, viewMode]
   );
 
+  /**
+   * ============================================================================
+   * Function      : handleOutlineNavigate
+   * Module / Part : SecurePdfViewer / Document Outline Navigation Handler
+   * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+   * Description   : Resolves a clicked PDF bookmark/outline destination reference via pdf.js and jumps the reader to the corresponding 1-based page.
+   * Parameters    : item ({ dest?: string | Array }) — sanitized outline entry selected in OutlineSidebar
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Returns early if pdfDoc is null or item?.dest is missing.
+   *   - Condition 2: Resolves named string destinations with pdfDoc.getDestination before looking up page index if dest is a valid array.
+   *   - Condition 3: Swallows unresolvable outline destination errors silently to prevent UI crashes.
+   * Side Effects  : Queries pdfDoc metadata/page index asynchronously and invokes goToPage(idx + 1).
+   * ============================================================================
+   */
   const handleOutlineNavigate = useCallback(
     async (item) => {
       if (!pdfDoc || !item?.dest) return;
@@ -367,6 +479,21 @@ export default function SecurePdfViewer({
     [pdfDoc, goToPage]
   );
 
+  /**
+   * ============================================================================
+   * Function      : applyFitMode
+   * Module / Part : SecurePdfViewer / Viewport Fit-Scale Calculator
+   * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+   * Description   : Computes and applies a zoom scale factor that fits the current page to either viewport width or full viewport page bounds.
+   * Parameters    : mode ('fit-width' | 'fit-page') — target fit mode triggered from toolbar buttons
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Returns early if viewportRef.current is not mounted.
+   *   - Condition 2: Uses measured pageMetricsMap[pageNum] or pageMetricsMap[1], falling back to US Letter defaults (612x792).
+   *   - Condition 3: Delegates aspect and padding calculations to computeFitScale before updating scale state.
+   * Side Effects  : Reads viewportRef client dimensions and updates scale state.
+   * ============================================================================
+   */
   const applyFitMode = useCallback(
     (mode) => {
       const vpEl = viewportRef.current;
@@ -384,12 +511,42 @@ export default function SecurePdfViewer({
     [pageMetricsMap, pageNum]
   );
 
+  /**
+   * ============================================================================
+   * Function      : handlePageMetrics
+   * Module / Part : SecurePdfViewer / Page Dimensions Cache Callback
+   * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+   * Description   : Caches each rendered page's intrinsic width and height in pageMetricsMap while avoiding redundant state updates when dimensions are unchanged.
+   * Parameters    : p (number) — 1-based page number; m ({ width: number, height: number }) — unscaled page dimensions
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Checks whether prev[p]?.width === m.width && prev[p]?.height === m.height before updating.
+   *   - Condition 2: Returns the previous map reference untouched when dimensions match to prevent unnecessary re-renders.
+   *   - Condition 3: Merges new metrics immutably into pageMetricsMap when a new page or changed size is reported.
+   * Side Effects  : Conditionally updates pageMetricsMap state.
+   * ============================================================================
+   */
   const handlePageMetrics = useCallback((p, m) => {
     setPageMetricsMap((prev) =>
       prev[p]?.width === m.width && prev[p]?.height === m.height ? prev : { ...prev, [p]: m }
     );
   }, []);
 
+  /**
+   * ============================================================================
+   * Function      : handlePageRendered
+   * Module / Part : SecurePdfViewer / Page Render Completion Handler
+   * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+   * Description   : Marks the initial PDF page as ready and clears the loading overlay once Page 1 (or the first rendered page) finishes painting to canvas.
+   * Parameters    : renderedPg (number) — 1-based page number reported as rendered by PdfPageCanvas
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Triggers ready state transition only when renderedPg === 1 or !firstPageReady.
+   *   - Condition 2: Clears loading flag and sets loadingStage to 'ready' to reveal the canvas viewport.
+   *   - Condition 3: No-ops on subsequent page renders once firstPageReady is already true.
+   * Side Effects  : Updates firstPageReady, loading, and loadingStage React states.
+   * ============================================================================
+   */
   const handlePageRendered = useCallback(
     (renderedPg) => {
       if (renderedPg === 1 || !firstPageReady) {
@@ -406,6 +563,21 @@ export default function SecurePdfViewer({
     const origPrint = window.print;
     window.print = () => {};
 
+    /**
+     * ============================================================================
+     * Function      : onKeyDown
+     * Module / Part : SecurePdfViewer / Capture Deterrence & Keyboard Navigation Listener
+     * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+     * Description   : Intercepts PrintScreen, DevTools/Print/Save/Capture shortcuts, Escape dialog/reader closing, and accessible page/scroll arrow navigation keys.
+     * Parameters    : e (KeyboardEvent) — global capture-phase keydown event from window
+     * Returns       : void
+     * Conditions    :
+     *   - Condition 1: On PrintScreen, prevents default, obscures viewport immediately, clears clipboard, and logs a PRINTSCREEN security event.
+     *   - Condition 2: Blocks F12, Ctrl/Cmd+P/S/U, and Ctrl/Cmd+Shift+I/J/S/3/4/5, logging CAPTURE_SHORTCUT; closes dialogs or reader on Escape.
+     *   - Condition 3: Ignores Arrow/Page navigation keys when focus is inside an input or textarea; handles continuous scroll vs spread/single paging.
+     * Side Effects  : Modifies deterrence state, clears printScreenTimerRef, writes to navigator.clipboard, logs security events, scrolls viewportRef, or closes dialogs/reader.
+     * ============================================================================
+     */
     const onKeyDown = (e) => {
       const k = (e.key || '').toLowerCase();
       const ctrl = e.ctrlKey || e.metaKey;
@@ -488,6 +660,21 @@ export default function SecurePdfViewer({
       }
     };
 
+    /**
+     * ============================================================================
+     * Function      : onKeyUp
+     * Module / Part : SecurePdfViewer / Key Release Deterrence Handler
+     * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+     * Description   : Reinforces PrintScreen deterrence on key release by clearing clipboard contents and keeping the obscured overlay active for a 2-second cooldown.
+     * Parameters    : e (KeyboardEvent) — global capture-phase keyup event from window
+     * Returns       : void
+     * Conditions    :
+     *   - Condition 1: On PrintScreen keyup, overwrites clipboard and resets any active printScreenTimerRef before starting a 2000ms timer.
+     *   - Condition 2: Dispatches PRINTSCREEN_RELEASE_EXPIRE after 2 seconds to allow deterrence state cleanup.
+     *   - Condition 3: For all other keys, dispatches KEYUP_NON_RELEASE so generic keyup events alone never clear the obscured overlay.
+     * Side Effects  : Writes space to navigator.clipboard, schedules 2000ms timeout in printScreenTimerRef, and dispatches deterrence reducer updates.
+     * ============================================================================
+     */
     const onKeyUp = (e) => {
       if (e.key === 'PrintScreen') {
         try {
@@ -509,6 +696,21 @@ export default function SecurePdfViewer({
       setDeterrence((prev) => reduceDeterrenceState(prev, { type: 'KEYUP_NON_RELEASE' }));
     };
 
+    /**
+     * ============================================================================
+     * Function      : onBlur
+     * Module / Part : SecurePdfViewer / Window Blur Deterrence Handler
+     * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+     * Description   : Obscures the protected PDF canvas immediately when the browser window loses focus and logs a window-unfocus security event.
+     * Parameters    : None (reads documentId from closure)
+     * Returns       : void
+     * Conditions    :
+     *   - Condition 1: Dispatches WINDOW_BLUR to reduceDeterrenceState unconditionally on window blur.
+     *   - Condition 2: Sends a WINDOW_UNFOCUS audit event via logStudyMaterialSecurityEventApi only if documentId is truthy.
+     *   - Condition 3: Relies on onFocus handler to restore visibility when the user returns to the window.
+     * Side Effects  : Updates deterrence state and performs an async security audit API call.
+     * ============================================================================
+     */
     const onBlur = () => {
       setDeterrence((prev) => reduceDeterrenceState(prev, { type: 'WINDOW_BLUR' }));
       if (documentId) {
@@ -516,12 +718,42 @@ export default function SecurePdfViewer({
       }
     };
 
+    /**
+     * ============================================================================
+     * Function      : onFocus
+     * Module / Part : SecurePdfViewer / Window Focus Restoration Handler
+     * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+     * Description   : Dispatches a WINDOW_FOCUS action to clear focus-loss obscuring when the browser window regains focus while visible.
+     * Parameters    : None (reads document.visibilityState)
+     * Returns       : void
+     * Conditions    :
+     *   - Condition 1: Checks document.visibilityState !== 'hidden' before dispatching WINDOW_FOCUS.
+     *   - Condition 2: Keeps content obscured if the tab/document itself remains hidden.
+     *   - Condition 3: Lets reduceDeterrenceState preserve other active locks (such as PrintScreen hold or displayMedia block).
+     * Side Effects  : Updates deterrence React state via reduceDeterrenceState.
+     * ============================================================================
+     */
     const onFocus = () => {
       if (document.visibilityState !== 'hidden') {
         setDeterrence((prev) => reduceDeterrenceState(prev, { type: 'WINDOW_FOCUS' }));
       }
     };
 
+    /**
+     * ============================================================================
+     * Function      : onVisibility
+     * Module / Part : SecurePdfViewer / Document Visibility Deterrence Handler
+     * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+     * Description   : Tracks browser tab/window visibility changes and updates the deterrence overlay state whenever the document becomes hidden or visible.
+     * Parameters    : None (reads document.visibilityState)
+     * Returns       : void
+     * Conditions    :
+     *   - Condition 1: Evaluates hidden as document.visibilityState === 'hidden'.
+     *   - Condition 2: Dispatches VISIBILITY_CHANGE with the boolean hidden flag to reduceDeterrenceState.
+     *   - Condition 3: Automatically blurs/obscures PDF pages when switching tabs or minimizing the browser.
+     * Side Effects  : Updates deterrence React state.
+     * ============================================================================
+     */
     const onVisibility = () => {
       setDeterrence((prev) =>
         reduceDeterrenceState(prev, {
@@ -531,6 +763,21 @@ export default function SecurePdfViewer({
       );
     };
 
+    /**
+     * ============================================================================
+     * Function      : onFsChange
+     * Module / Part : SecurePdfViewer / Fullscreen Exit Close Guard
+     * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+     * Description   : Syncs fullscreen state and closes the secure reader if the user exits fullscreen unexpectedly via browser controls rather than the toolbar toggle.
+     * Parameters    : None (reads document.fullscreenElement and refs wasFullscreenRef, manualFsToggleRef, closingRef)
+     * Returns       : void
+     * Conditions    :
+     *   - Condition 1: Records wasFullscreenRef.current = true when entering fullscreen (nowFs is truthy).
+     *   - Condition 2: Closes the viewer via onClose() when exiting fullscreen if wasFullscreenRef was true and neither manualFsToggleRef nor closingRef is set.
+     *   - Condition 3: Always resets manualFsToggleRef.current = false after processing the fullscreenchange event.
+     * Side Effects  : Updates isFullscreen state, mutates wasFullscreenRef/manualFsToggleRef/closingRef, and may invoke onClose().
+     * ============================================================================
+     */
     const onFsChange = () => {
       const nowFs = Boolean(document.fullscreenElement);
       setIsFullscreen(nowFs);
@@ -576,6 +823,21 @@ export default function SecurePdfViewer({
     };
   }, [documentId, handleCloseReader, onClose, pageNum, viewMode, goToPage, showHelpDialog, showPropsDialog]);
 
+  /**
+   * ============================================================================
+   * Function      : handleWheelZoom
+   * Module / Part : SecurePdfViewer / Ctrl+Wheel Zoom Handler
+   * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+   * Description   : Handles trackpad pinch or Ctrl/Cmd+scroll wheel gestures over the PDF viewport to zoom in or out smoothly without zooming the host page.
+   * Parameters    : e (WheelEvent) — React wheel event from the viewport container
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Activates only when e.ctrlKey || e.metaKey is pressed; normal wheel events scroll normally.
+   *   - Condition 2: Prevents browser native page zoom via e.preventDefault().
+   *   - Condition 3: Adjusts scale by +/-0.12 based on deltaY direction and clamps bounds via clampZoom.
+   * Side Effects  : Prevents default wheel event and updates scale state.
+   * ============================================================================
+   */
   const handleWheelZoom = useCallback((e) => {
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
@@ -583,6 +845,21 @@ export default function SecurePdfViewer({
     }
   }, []);
 
+  /**
+   * ============================================================================
+   * Function      : handleTouchStart
+   * Module / Part : SecurePdfViewer / Touch Gesture Start Handler
+   * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+   * Description   : Captures initial two-finger pinch distance or single-finger touch coordinates to support mobile pinch-zoom and horizontal page swipes.
+   * Parameters    : e (TouchEvent) — React touchstart event from the viewport container
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: When 2 touches are present, computes Euclidean distance and snapshots current scale in touchStateRef.
+   *   - Condition 2: When 1 touch is present, records swipeX and swipeY coordinates for swipe detection on touchend.
+   *   - Condition 3: Ignores touch counts other than 1 or 2.
+   * Side Effects  : Mutates touchStateRef.current.
+   * ============================================================================
+   */
   const handleTouchStart = (e) => {
     if (e.touches.length === 2) {
       const dx = e.touches[0].clientX - e.touches[1].clientX;
@@ -595,6 +872,21 @@ export default function SecurePdfViewer({
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleTouchMove
+   * Module / Part : SecurePdfViewer / Touch Pinch-Zoom Handler
+   * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+   * Description   : Updates the PDF zoom scale proportionally during a two-finger pinch gesture on touch devices.
+   * Parameters    : e (TouchEvent) — React touchmove event from the viewport container
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Executes only when e.touches.length === 2 and touchStateRef.current.pinchDist is initialized.
+   *   - Condition 2: Computes scale ratio relative to initial pinchDist and startScale.
+   *   - Condition 3: Clamps the resulting zoom scale within valid limits using clampZoom.
+   * Side Effects  : Updates scale React state.
+   * ============================================================================
+   */
   const handleTouchMove = (e) => {
     if (e.touches.length === 2 && touchStateRef.current.pinchDist) {
       const dx = e.touches[0].clientX - e.touches[1].clientX;
@@ -604,6 +896,21 @@ export default function SecurePdfViewer({
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleTouchEnd
+   * Module / Part : SecurePdfViewer / Touch Gesture End & Swipe Paging Handler
+   * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+   * Description   : Resets pinch state when fewer than two touches remain and navigates to the next/previous page on horizontal single-finger swipes in non-continuous modes.
+   * Parameters    : e (TouchEvent) — React touchend event from the viewport container
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Clears pinchDist when fewer than 2 active touches remain.
+   *   - Condition 2: Evaluates swipe only when changedTouches.length === 1, swipeX !== null, and viewMode !== 'continuous'.
+   *   - Condition 3: Navigates +/-1 page only if horizontal delta exceeds 65px and dominates vertical delta by >1.4x; resets swipe coordinates afterward.
+   * Side Effects  : Mutates touchStateRef.current and may invoke goToPage.
+   * ============================================================================
+   */
   const handleTouchEnd = (e) => {
     if (touchStateRef.current.pinchDist && e.touches.length < 2) {
       touchStateRef.current.pinchDist = null;
@@ -619,6 +926,21 @@ export default function SecurePdfViewer({
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : toggleFullscreen
+   * Module / Part : SecurePdfViewer / Presentation Fullscreen Toggle Handler
+   * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+   * Description   : Requests or exits browser fullscreen mode on the secure viewer root element while flagging manual toggles so fullscreenchange does not close the reader.
+   * Parameters    : None (reads rootRef.current and document.fullscreenElement)
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Returns early if rootRef.current is not mounted.
+   *   - Condition 2: Marks manualFsToggleRef.current = true before invoking requestFullscreen() or document.exitFullscreen().
+   *   - Condition 3: Falls back gracefully in promise catch handlers by resetting manualFsToggleRef and updating isFullscreen state.
+   * Side Effects  : Triggers browser Fullscreen API transitions, mutates manualFsToggleRef, and may update isFullscreen state.
+   * ============================================================================
+   */
   const toggleFullscreen = () => {
     if (!rootRef.current) return;
     manualFsToggleRef.current = true;
@@ -635,6 +957,21 @@ export default function SecurePdfViewer({
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : pagesToRender
+   * Module / Part : SecurePdfViewer / Visible Page List Compute Helper (IIFE)
+   * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
+   * Description   : Computes the ordered array of 1-based page numbers to render in the viewport based on the active viewMode ('single', 'continuous', or 'spread').
+   * Parameters    : None (reads numPages, viewMode, and pageNum from component state)
+   * Returns       : number[] — array of 1-based page indices to render as PdfPageCanvas instances
+   * Conditions    :
+   *   - Condition 1: Returns an empty array [] when numPages is 0 or falsy.
+   *   - Condition 2: Returns [1..numPages] in 'continuous' mode, and pairs [left, right] (aligning even pages > 1 as right-hand spread) in 'spread' mode.
+   *   - Condition 3: Defaults to [pageNum] in 'single' page mode.
+   * Side Effects  : None (pure derived computation during render).
+   * ============================================================================
+   */
   const pagesToRender = (() => {
     if (!numPages) return [];
     if (viewMode === 'continuous') {

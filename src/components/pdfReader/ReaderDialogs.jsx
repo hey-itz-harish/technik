@@ -1,6 +1,27 @@
 import React, { useState } from 'react';
 import { X, Lock, Info, Keyboard } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : DialogShell
+ * Module / Part : Modal Dialog Container (ReaderDialogs)
+ * Used In Pages : /schools, /admin, /technik-portal (SecurePdfViewer.jsx -> ReaderDialogs)
+ * Description   : Reusable modal backdrop and dialog frame shared across PDF reader
+ *                 dialogs, handling backdrop click dismissal and theme-aware styling.
+ * Parameters    : {object} props - Component props
+ *                 {string} props.title - Header title displayed in the dialog top bar
+ *                 {React.ComponentType} [props.icon] - Optional Lucide icon component shown beside title
+ *                 {Function} props.onClose - Callback invoked on backdrop click or close button press
+ *                 {boolean} props.isLight - Whether light theme styles should be applied
+ *                 {React.ReactNode} props.children - Dialog body content
+ * Returns       : {JSX.Element} Fixed-position modal overlay and ARIA dialog container
+ * Conditions    :
+ *   - Condition 1: Stops click propagation on inner dialog box so content clicks do not trigger onClose
+ *   - Condition 2: Renders Icon element only when props.icon is provided
+ *   - Condition 3: Applies light or dark palette tokens based on isLight flag
+ * Side Effects  : None (invokes onClose callback on user dismissal)
+ * ============================================================================
+ */
 function DialogShell({ title, icon: Icon, onClose, isLight, children }) {
   return (
     <div
@@ -68,6 +89,25 @@ function DialogShell({ title, icon: Icon, onClose, isLight, children }) {
   );
 }
 
+/**
+ * ============================================================================
+ * Function      : DocumentPropertiesDialog
+ * Module / Part : Metadata Properties Dialog (ReaderDialogs)
+ * Used In Pages : /schools, /admin, /technik-portal (SecurePdfViewer.jsx)
+ * Description   : Displays sanitized PDF metadata fields (title, author, subject, creator,
+ *                 producer, page count, and PDF version) in a two-column properties table.
+ * Parameters    : {object} props - Component props
+ *                 {object} props.propsData - Document metadata object built by buildDocumentProps
+ *                 {Function} props.onClose - Callback invoked when the user closes the dialog
+ *                 {boolean} props.isLight - Whether light theme colors are active
+ * Returns       : {JSX.Element} DialogShell containing a metadata key-value table
+ * Conditions    :
+ *   - Condition 1: Converts numeric propsData.pageCount to string for consistent table cell rendering
+ *   - Condition 2: Iterates all seven predefined metadata rows with row key bound to label
+ *   - Condition 3: Switches border and label colors according to isLight
+ * Side Effects  : None
+ * ============================================================================
+ */
 export function DocumentPropertiesDialog({ propsData, onClose, isLight }) {
   const rows = [
     ['Title', propsData.title],
@@ -99,6 +139,24 @@ export function DocumentPropertiesDialog({ propsData, onClose, isLight }) {
   );
 }
 
+/**
+ * ============================================================================
+ * Function      : ShortcutsHelpDialog
+ * Module / Part : Keyboard Shortcuts Help Dialog (ReaderDialogs)
+ * Used In Pages : /schools, /admin, /technik-portal (SecurePdfViewer.jsx)
+ * Description   : Presents a reference list of allowed keyboard navigation keys and
+ *                 restricted actions disabled inside the protected PDF reader mode.
+ * Parameters    : {object} props - Component props
+ *                 {Function} props.onClose - Callback invoked to dismiss the shortcuts dialog
+ *                 {boolean} props.isLight - Whether light theme colors are active
+ * Returns       : {JSX.Element} DialogShell listing keyboard shortcut badges and descriptions
+ * Conditions    :
+ *   - Condition 1: Maps static shortcuts array of [keyCombo, desc] tuples into styled rows
+ *   - Condition 2: Highlights disabled export/inspection shortcuts in protected mode description
+ *   - Condition 3: Applies theme-appropriate badge and text contrast based on isLight
+ * Side Effects  : None
+ * ============================================================================
+ */
 export function ShortcutsHelpDialog({ onClose, isLight }) {
   const shortcuts = [
     ['Arrow Up / PageUp', 'Previous page'],
@@ -143,6 +201,26 @@ export function ShortcutsHelpDialog({ onClose, isLight }) {
   );
 }
 
+/**
+ * ============================================================================
+ * Function      : PasswordPromptDialog
+ * Module / Part : PDF Password Entry Dialog (ReaderDialogs)
+ * Used In Pages : /schools, /admin, /technik-portal (SecurePdfViewer.jsx)
+ * Description   : Renders a password input form when a curriculum PDF requires decryption,
+ *                 displaying validation error feedback and submit/cancel controls.
+ * Parameters    : {object} props - Component props
+ *                 {string} [props.errorText] - Optional error message shown when password attempt fails
+ *                 {Function} props.onSubmitPassword - Callback receiving the entered password string
+ *                 {Function} props.onCancel - Callback invoked when the user cancels unlocking
+ *                 {boolean} props.isLight - Whether light theme colors are active
+ * Returns       : {JSX.Element} DialogShell wrapping the controlled password unlock form
+ * Conditions    :
+ *   - Condition 1: Prevents default form submission and calls onSubmitPassword only when pwd is non-empty
+ *   - Condition 2: Renders error alert text only when errorText is truthy
+ *   - Condition 3: Keeps local pwd input state synchronized via controlled onChange handler
+ * Side Effects  : Auto-focuses password input on mount and updates local React pwd state
+ * ============================================================================
+ */
 export function PasswordPromptDialog({ errorText, onSubmitPassword, onCancel, isLight }) {
   const [pwd, setPwd] = useState('');
   return (

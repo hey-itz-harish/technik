@@ -47,6 +47,26 @@ import {
 } from '../services/api';
 
 // Helper to determine if class is junior or senior
+/**
+ * ============================================================================
+ * Function      : isJuniorGrade
+ * Module / Part : Grade Level Classification Utility (Schools Portal)
+ * Used In Pages : `/schools` (Schools.jsx)
+ * Description   : Determines whether a student's grade or category string belongs
+ *                 to the Junior Level (Grades 3 to 5 / Class III to V) for roster
+ *                 filtering in the School Portal.
+ * Parameters    : gradeStr (string, default '') - Student grade or class label.
+ *                 catStr (string, default '') - Student track or category label.
+ * Returns       : (boolean) True if the combined string matches junior indicators
+ *                 or Grades/Classes 3, 4, or 5; otherwise false.
+ * Conditions    :
+ *   - Condition 1: Normalizes gradeStr and catStr to lowercase before matching.
+ *   - Condition 2: Checks for 'jr', 'junior', 'grade 3/4/5', 'class 3/4/5', and
+ *                  Roman numeral equivalents ('class iii', 'class iv', 'class v').
+ *   - Condition 3: Defaults empty arguments to '' to safely handle missing fields.
+ * Side Effects  : None
+ * ============================================================================
+ */
 const isJuniorGrade = (gradeStr = '', catStr = '') => {
   const combined = (gradeStr + ' ' + catStr).toLowerCase();
   return combined.includes('jr') ||
@@ -134,6 +154,28 @@ export const PRIDE_TIERS = [
   { name: 'Aspire Plus', grades: 'Classes 9–12', max: 2, desc: 'Class 9, 10, 11 & 12' }
 ];
 
+/**
+ * ============================================================================
+ * Function      : getNominationTier
+ * Module / Part : Pride Award Tier Classifier Utility (Schools Portal)
+ * Used In Pages : `/schools` (Schools.jsx)
+ * Description   : Maps a student's class or grade string to one of the four official
+ *                 Technik Pride Award nomination tiers defined in the brochure.
+ * Parameters    : classStr (string, default '') - Student class label (e.g.
+ *                 'Play School', 'LKG', 'Grade 4', 'Class X').
+ * Returns       : (string) Tier label with grade range, such as
+ *                 'Foundation (Playschool–Class 2)', 'Preparatory (Classes 3–5)',
+ *                 'Aspire (Classes 6–8)', or 'Aspire Plus (Classes 9–12)'.
+ * Conditions    :
+ *   - Condition 1: Matches 'play', 'lkg', 'ukg', grades/classes 1–2, or Roman
+ *                  numerals i/ii to the Foundation tier.
+ *   - Condition 2: Matches grades/classes 3–5 or Roman numerals iii/iv/v to the
+ *                  Preparatory tier.
+ *   - Condition 3: Matches grades/classes 6–8 or Roman numerals vi/vii/viii to
+ *                  the Aspire tier; all remaining classes default to Aspire Plus.
+ * Side Effects  : None
+ * ============================================================================
+ */
 export const getNominationTier = (classStr = '') => {
   const c = classStr.toLowerCase();
   if (c.includes('play') || c.includes('lkg') || c.includes('ukg') || c.includes('grade 1') || c.includes('grade 2') || c.includes('class 1') || c.includes('class 2') || c.includes('class i') || c.includes('class ii')) {
@@ -148,6 +190,34 @@ export const getNominationTier = (classStr = '') => {
   return 'Aspire Plus (Classes 9–12)';
 };
 
+/**
+ * ============================================================================
+ * Function      : Schools
+ * Module / Part : School Portal Page Component (Schools.jsx)
+ * Used In Pages : `/schools` (App.jsx route -> Schools.jsx; integrates
+ *                 StudentManager, AcademicAssessmentEvaluation,
+ *                 SchoolStudyMaterials, SkillCompassModal, SearchableSelect)
+ * Description   : Main authenticated School Coordinator dashboard managing enrolled
+ *                 student rosters, Technik Pride Award nominations (annual quota
+ *                 of 8), Olympiad registrations, Academic Assessment evaluation,
+ *                 and protected Study Materials access.
+ * Parameters    : None (React route component; reads sessionStorage auth/profile
+ *                 keys, URL query/hash `tab` parameter, and API responses).
+ * Returns       : (JSX.Element) Full School Portal dashboard layout with header
+ *                 metrics, tab navigation, active tab views, and modal dialogs.
+ * Conditions    :
+ *   - Condition 1: Auth guard redirects to `/login` when sessionStorage key
+ *                  `technik_school_authenticated` is not `'true'`.
+ *   - Condition 2: Enforces the annual Pride Award quota of 8 nominations per
+ *                  school (up to 2 across each of the 4 tiers) during submission.
+ *   - Condition 3: Conditionally renders active tab panels ('roster',
+ *                  'pride-nominated-list', 'nominate-pride', 'olympiad-reg',
+ *                  'academic-assessment', 'study-materials') and SkillCompassModal.
+ * Side Effects  : Reads/writes sessionStorage, invokes school profile, student
+ *                 roster, Pride nomination, document upload, Olympiad test/reg
+ *                 APIs, and navigates via react-router-dom.
+ * ============================================================================
+ */
 export default function Schools() {
   const navigate = useNavigate();
 
@@ -159,6 +229,25 @@ export default function Schools() {
     }
   }, [navigate]);
 
+  /**
+   * ============================================================================
+   * Function      : handleLogout
+   * Module / Part : Session Logout Handler (Schools.jsx)
+   * Used In Pages : `/schools` (Schools.jsx)
+   * Description   : Signs the school coordinator out of the School Portal by
+   *                 clearing all school authentication and profile session keys
+   *                 and redirecting back to the login route.
+   * Parameters    : None (uses `navigate` from `useNavigate`).
+   * Returns       : (void) Clears session state and initiates navigation.
+   * Conditions    :
+   *   - Condition 1: Triggered when clicking the "Sign Out Portal" button.
+   *   - Condition 2: Unconditionally removes auth flags, CSRF token, access
+   *                  token, school ID, and cached school details before redirect.
+   *   - Condition 3: Navigates directly to `/login` after clearing session keys.
+   * Side Effects  : Mutates `sessionStorage` (removes 6 technik_* keys) and
+   *                 triggers route navigation to `/login`.
+   * ============================================================================
+   */
   const handleLogout = () => {
     sessionStorage.removeItem('technik_school_authenticated');
     sessionStorage.removeItem('technik_school_auth_pending');
@@ -282,6 +371,27 @@ export default function Schools() {
 
   // Fetch Public Active Olympiad Tests for registration
   useEffect(() => {
+    /**
+     * ============================================================================
+     * Function      : loadTests
+     * Module / Part : Public Olympiad Tests Loader (Schools.jsx)
+     * Used In Pages : `/schools` (Schools.jsx)
+     * Description   : Fetches publicly active Olympiad tests from the backend so
+     *                 the coordinator can select an active examination in the
+     *                 Olympiad Registration tab.
+     * Parameters    : None (calls `getPublicOlympiadTestsApi` and updates
+     *                 `availableTests` and `selectedOlympiadTestId` state).
+     * Returns       : (Promise<void>) Resolves after updating test list state.
+     * Conditions    :
+     *   - Condition 1: Checks that response `res` exists and `res.tests` is an Array.
+     *   - Condition 2: Pre-selects `res.tests[0].id` as the default test when at
+     *                  least one active test is returned.
+     *   - Condition 3: Silently falls back on API error so the form remains usable
+     *                  with its default fallback option.
+     * Side Effects  : Executes `getPublicOlympiadTestsApi()` network request and
+     *                 updates `availableTests` and `selectedOlympiadTestId`.
+     * ============================================================================
+     */
     async function loadTests() {
       try {
         const res = await getPublicOlympiadTestsApi();
@@ -301,6 +411,29 @@ export default function Schools() {
   // Fetch School Profile using dedicated GET API
   useEffect(() => {
     let isMounted = true;
+    /**
+     * ============================================================================
+     * Function      : loadProfile
+     * Module / Part : School Profile Loader (Schools.jsx)
+     * Used In Pages : `/schools` (Schools.jsx)
+     * Description   : Loads the authenticated school's institutional and
+     *                 coordinator profile from the backend, caches it in
+     *                 sessionStorage, and populates `schoolProfile` and `coordinator`.
+     * Parameters    : None (uses `isMounted` guard, `sessionStorage`, and
+     *                 `getSchoolProfileApi`).
+     * Returns       : (Promise<void>) Resolves after profile loading completes.
+     * Conditions    :
+     *   - Condition 1: Guards all state updates with `isMounted` to avoid updates
+     *                  after component unmount.
+     *   - Condition 2: Persists `resolvedSchoolId` and `loadedProfile` into
+     *                  sessionStorage when present, ignoring storage write errors.
+     *   - Condition 3: Populates `coordinator` state only when `data.coordinatorName`
+     *                  is provided, and always clears `loadingProfile` in `finally`.
+     * Side Effects  : Calls `getSchoolProfileApi(activeSchoolId)`, writes to
+     *                 `sessionStorage`, and updates `loadingProfile`, `schoolProfile`,
+     *                 and `coordinator` states.
+     * ============================================================================
+     */
     async function loadProfile() {
       setLoadingProfile(true);
       try {
@@ -351,6 +484,30 @@ export default function Schools() {
   }, []);
 
   // Fetch All Enrolled Students Roster from Backend
+  /**
+   * ============================================================================
+   * Function      : fetchStudents
+   * Module / Part : Enrolled Student Roster Fetcher (Schools.jsx)
+   * Used In Pages : `/schools` (Schools.jsx; also passed as `onRefresh` to
+   *                 StudentManager and invoked after form submissions)
+   * Description   : Retrieves the school's enrolled student roster filtered by
+   *                 search query, grade level, and academic year, then normalizes
+   *                 each record for the StudentManager and registration selects.
+   * Parameters    : None (memoized via `useCallback` depending on `rosterSearch`,
+   *                 `rosterGradeFilter`, `rosterYearFilter`, `schoolProfile.id`).
+   * Returns       : (Promise<void>) Resolves once `submittedRoster` is updated
+   *                 or loading state resets.
+   * Conditions    :
+   *   - Condition 1: Resolves `activeSchoolId` from `schoolProfile.id` with a
+   *                  sessionStorage fallback (`technik_school_id`).
+   *   - Condition 2: Maps `res.students` only when `res` is truthy and `students`
+   *                  is an Array, formatting `createdAt` in `'en-IN'` locale.
+   *   - Condition 3: Retains existing `submittedRoster` on error and always sets
+   *                  `loadingRoster` back to `false` in `finally`.
+   * Side Effects  : Calls `getSchoolStudentsApi` and updates `loadingRoster` and
+   *                 `submittedRoster` states.
+   * ============================================================================
+   */
   const fetchStudents = useCallback(async () => {
     setLoadingRoster(true);
     const activeSchoolId = schoolProfile.id || sessionStorage.getItem('technik_school_id') || '';
@@ -397,6 +554,29 @@ export default function Schools() {
   }, [rosterSearch, rosterGradeFilter, rosterYearFilter, schoolProfile.id]);
 
   // Fetch Pride Nominations from Backend
+  /**
+   * ============================================================================
+   * Function      : fetchPrideNominations
+   * Module / Part : Pride Award Nominations Fetcher (Schools.jsx)
+   * Used In Pages : `/schools` (Schools.jsx; also triggered on tab switch and
+   *                 SkillCompassModal updates)
+   * Description   : Fetches Technik Pride Award nominations for the current
+   *                 school using year and search filters, mapping backend fields
+   *                 into display-ready nomination objects.
+   * Parameters    : None (memoized via `useCallback` depending on `prideYearFilter`,
+   *                 `prideSearch`, `schoolProfile.id`).
+   * Returns       : (Promise<void>) Resolves after updating `prideNominations`.
+   * Conditions    :
+   *   - Condition 1: Resolves `activeSchoolId` from `schoolProfile.id` or
+   *                  `sessionStorage.getItem('technik_school_id')`.
+   *   - Condition 2: Maps `res.nominations` only when `Array.isArray(res.nominations)`,
+   *                  applying default status and category fallbacks.
+   *   - Condition 3: Preserves existing state on API error and resets
+   *                  `loadingPride` to `false` in `finally`.
+   * Side Effects  : Calls `getPrideNominationsApi` and updates `loadingPride` and
+   *                 `prideNominations` states.
+   * ============================================================================
+   */
   const fetchPrideNominations = useCallback(async () => {
     setLoadingPride(true);
     const activeSchoolId = schoolProfile.id || sessionStorage.getItem('technik_school_id') || '';
@@ -469,6 +649,24 @@ export default function Schools() {
 
   const isReviewStepComplete = declaration === true;
 
+  /**
+   * ============================================================================
+   * Function      : clearFormError
+   * Module / Part : Form Validation Error Helper (Schools.jsx)
+   * Used In Pages : `/schools` (Schools.jsx)
+   * Description   : Removes a specific field validation error from `formErrors`
+   *                 when the user edits that input field.
+   * Parameters    : key (string) - Error key in `formErrors` (e.g., `'coordName'`,
+   *                 `'student_name_1'`, `'declaration'`).
+   * Returns       : (void) Updates `formErrors` state if the key exists.
+   * Conditions    :
+   *   - Condition 1: Checks `if (formErrors[key])` before scheduling a state
+   *                  update to avoid unnecessary re-renders.
+   *   - Condition 2: Clones previous `formErrors` object and deletes `updated[key]`.
+   *   - Condition 3: No-op when the requested error key is not present.
+   * Side Effects  : Updates `formErrors` React state.
+   * ============================================================================
+   */
   const clearFormError = (key) => {
     if (formErrors[key]) {
       setFormErrors(prev => {
@@ -480,6 +678,28 @@ export default function Schools() {
   };
 
   // Add another student row dynamically with quota enforcement
+  /**
+   * ============================================================================
+   * Function      : handleAddStudent
+   * Module / Part : Dynamic Student Row Adder (Schools.jsx)
+   * Used In Pages : `/schools` (Schools.jsx - Nominate Pride & Olympiad Reg tabs)
+   * Description   : Appends a new blank student entry card to `studentList` for
+   *                 either Pride Award nomination or Olympiad registration,
+   *                 enforcing the annual 8-student quota for Pride nominations.
+   * Parameters    : None (reads `formType`, `activeTab`, `totalPrideCount`, and
+   *                 `studentList.length`).
+   * Returns       : (void) Appends a new student object to `studentList` or aborts
+   *                 with an alert when the Pride quota is reached.
+   * Conditions    :
+   *   - Condition 1: Identifies Pride mode via `formType === 'pride'` or
+   *                  `activeTab === 'nominate-pride'`.
+   *   - Condition 2: Blocks addition and shows an `alert` if in Pride mode and
+   *                  `totalPrideCount + studentList.length >= 8`.
+   *   - Condition 3: Sets category/achievement defaults based on Pride vs Olympiad
+   *                  mode and assigns `Date.now()` as unique row `id`.
+   * Side Effects  : May trigger browser `window.alert` and updates `studentList`.
+   * ============================================================================
+   */
   const handleAddStudent = () => {
     const isPride = formType === 'pride' || activeTab === 'nominate-pride';
     if (isPride) {
@@ -508,6 +728,23 @@ export default function Schools() {
   };
 
   // Remove student row
+  /**
+   * ============================================================================
+   * Function      : handleRemoveStudent
+   * Module / Part : Dynamic Student Row Remover (Schools.jsx)
+   * Used In Pages : `/schools` (Schools.jsx - Nominate Pride & Olympiad Reg tabs)
+   * Description   : Removes a student entry row from `studentList` by its row ID
+   *                 while ensuring at least one student entry always remains.
+   * Parameters    : id (number | string) - Unique identifier of the student row
+   *                 to remove.
+   * Returns       : (void) Updates `studentList` state.
+   * Conditions    :
+   *   - Condition 1: Guards against removing the last remaining row (`prev.length <= 1`).
+   *   - Condition 2: Filters out only the entry matching `s.id === id`.
+   *   - Condition 3: Preserves all other student entries in their original order.
+   * Side Effects  : Updates `studentList` React state.
+   * ============================================================================
+   */
   const handleRemoveStudent = (id) => {
     setStudentList(prev => {
       if (prev.length <= 1) return prev;
@@ -516,11 +753,50 @@ export default function Schools() {
   };
 
   // Update student field
+  /**
+   * ============================================================================
+   * Function      : handleStudentChange
+   * Module / Part : Student Form Field Updater (Schools.jsx)
+   * Used In Pages : `/schools` (Schools.jsx - Nominate Pride & Olympiad Reg tabs)
+   * Description   : Updates a single named property on a specific student row in
+   *                 `studentList` without mutating sibling rows.
+   * Parameters    : id (number | string) - Target student row ID.
+   *                 field (string) - Property key to update on the student object.
+   *                 value (any) - New field value.
+   * Returns       : (void) Updates `studentList` state via immutable map.
+   * Conditions    :
+   *   - Condition 1: Matches target row by strict equality `s.id === id`.
+   *   - Condition 2: Leaves non-matching student objects unchanged.
+   *   - Condition 3: Dynamically assigns `[field]: value` on the matched entry.
+   * Side Effects  : Updates `studentList` React state.
+   * ============================================================================
+   */
   const handleStudentChange = (id, field, value) => {
     setStudentList(prev => prev.map(s => s.id === id ? { ...s, [field]: value } : s));
   };
 
   // Handle file upload to backend server
+  /**
+   * ============================================================================
+   * Function      : handleFileUpload
+   * Module / Part : Supporting Document Upload Handler (Schools.jsx)
+   * Used In Pages : `/schools` (Schools.jsx - Pride Award Nomination form)
+   * Description   : Uploads a supporting proof file for a Pride Award nominee
+   *                 to the backend and stores the returned `filePath` and `fileName`
+   *                 on the corresponding student row.
+   * Parameters    : studentId (number | string) - Row ID in `studentList`.
+   *                 file (File) - Selected browser File object from input.
+   * Returns       : (Promise<void>) Resolves after upload completes or fails.
+   * Conditions    :
+   *   - Condition 1: Returns early if `file` is falsy.
+   *   - Condition 2: Stores `res.filePath` on the student row when returned by
+   *                  `uploadNominationDocumentApi(file)`.
+   *   - Condition 3: Catches upload errors to retain the local file reference and
+   *                  resets `uploading` to `false` in `finally`.
+   * Side Effects  : Calls `uploadNominationDocumentApi(file)` and updates `studentList`
+   *                 fields (`fileName`, `filePath`, `uploading`).
+   * ============================================================================
+   */
   const handleFileUpload = async (studentId, file) => {
     if (!file) return;
     handleStudentChange(studentId, 'fileName', file.name);
@@ -539,6 +815,33 @@ export default function Schools() {
   };
 
   // Form Submit Handler for both Pride Award & Olympiad Registration
+  /**
+   * ============================================================================
+   * Function      : handleSubmitForm
+   * Module / Part : Unified Pride & Olympiad Form Submit Handler (Schools.jsx)
+   * Used In Pages : `/schools` (Schools.jsx - Nominate Pride & Olympiad Reg forms)
+   * Description   : Validates coordinator details, per-student fields, declaration
+   *                 checkbox, and annual Pride quota, then submits either Pride
+   *                 Award nominations or Olympiad student registrations to the API.
+   * Parameters    : e (Event) - React form submit event.
+   *                 currentType ('pride' | 'olympiad') - Submission workflow type.
+   * Returns       : (Promise<void>) Resolves once submission, roster refresh, and
+   *                 form reset finish.
+   * Conditions    :
+   *   - Condition 1: Validates required coordinator fields (`name`, `designation`,
+   *                  `mobile`, valid `email`), student fields (`name`, `gender`),
+   *                  Pride-only fields (`achievementTitle`, `description`), and
+   *                  `declaration`; aborts if `formErrors` are found.
+   *   - Condition 2: Enforces remaining Pride quota (`8 - totalPrideCount`) when
+   *                  `currentType === 'pride'`, setting `submitError` if exceeded.
+   *   - Condition 3: Routes payload to `nominatePrideStudentsApi` (and refreshes
+   *                  nominations + roster) or `registerOlympiadStudentsApi`,
+   *                  resets `studentList` on success, and catches API errors.
+   * Side Effects  : Calls `nominatePrideStudentsApi` or `registerOlympiadStudentsApi`,
+   *                 refreshes rosters, and updates `formErrors`, `submitError`,
+   *                 `isSubmitting`, `formSubmitted`, `lastSubmittedType`, `studentList`.
+   * ============================================================================
+   */
   const handleSubmitForm = async (e, currentType) => {
     e.preventDefault();
     setSubmitError('');

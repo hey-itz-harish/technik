@@ -20,6 +20,22 @@ import {
   reduceDeterrenceState
 } from './pdfReaderUtils.js';
 
+/**
+ * ============================================================================
+ * Function      : createMemoryStorage
+ * Module / Part : Unit Test Helper (pdfReader.test)
+ * Used In Pages : Test suite only (technik/src/components/pdfReader/pdfReader.test.mjs)
+ * Description   : Creates an in-memory Web Storage mock backed by a JavaScript Map
+ *                 for testing theme and recent-file persistence without browser localStorage.
+ * Parameters    : None
+ * Returns       : {{ getItem: Function, setItem: Function }} Storage-like mock object
+ * Conditions    :
+ *   - Condition 1: getItem returns null when the requested key is absent from the internal Map
+ *   - Condition 2: setItem coerces stored values to String(v) to mirror browser Storage semantics
+ *   - Condition 3: Isolates state per createMemoryStorage() invocation across test cases
+ * Side Effects  : Mutates closure-scoped Map on setItem calls
+ * ============================================================================
+ */
 function createMemoryStorage() {
   const store = new Map();
   return {

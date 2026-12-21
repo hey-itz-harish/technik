@@ -16,6 +16,23 @@ import {
   X
 } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : Verification
+ * Module / Part : Public Results & Award Verification Page Component
+ * Used In Pages : /verification, /results (App.jsx)
+ * Description   : Provides public lookup of Olympiad results by registration
+ *                 number or student name, lists latest results, and verifies
+ *                 award certificates against provided registration records.
+ * Parameters    : {Object} props - Component props ({ registrations = [] })
+ * Returns       : {JSX.Element} Rendered Results & Award Verification page with result sheet modal
+ * Conditions    :
+ *   - Condition 1: Defaults registrations prop to an empty array when omitted
+ *   - Condition 2: Renders empty-state message when registrations.length === 0 in Latest Results list
+ *   - Condition 3: Renders the detailed result sheet card only when isSearched and activeResult are truthy
+ * Side Effects  : Updates local search/verification form and result display state; triggers alert on PDF download click
+ * ============================================================================
+ */
 export default function Verification({ registrations = [] }) {
   // Form states
   const [regNumber, setRegNumber] = useState('');
@@ -35,6 +52,22 @@ export default function Verification({ registrations = [] }) {
   const [isSearched, setIsSearched] = useState(false);
   const [verifyMessage, setVerifyMessage] = useState(null);
 
+  /**
+   * ============================================================================
+   * Function      : handleSearch
+   * Module / Part : Olympiad Result Search Submit Handler
+   * Used In Pages : /verification, /results (Verification.jsx)
+   * Description   : Searches the registrations list by exact registration ID or
+   *                 case-insensitive student name substring and populates activeResult.
+   * Parameters    : {React.FormEvent} [e] - Optional form submit event
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Requires non-empty trimmed regNumber; sets searchError and aborts if empty
+   *   - Condition 2: Matches uppercased query against r.id exact match or r.studentName substring
+   *   - Condition 3: Populates activeResult with fallback labels on match, or clears result and sets searchError on miss
+   * Side Effects  : Updates searchError, activeResult, isSearched, and verifyMessage state
+   * ============================================================================
+   */
   const handleSearch = (e) => {
     if (e) e.preventDefault();
     if (!regNumber.trim()) {
@@ -73,6 +106,22 @@ export default function Verification({ registrations = [] }) {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleVerifySubmit
+   * Module / Part : Award Certificate Verification Submit Handler
+   * Used In Pages : /verification, /results (Verification.jsx)
+   * Description   : Validates a certificate registration code against official
+   *                 registrations, displaying verification confirmation and details.
+   * Parameters    : {React.FormEvent} e - Form submit event
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Requires non-empty trimmed verifyCode; sets verifyError and returns if blank
+   *   - Condition 2: Matches uppercased query against r.id in registrations array
+   *   - Condition 3: Sets verifyMessage and activeResult on match, or clears verifyMessage and sets verifyError if not found
+   * Side Effects  : Updates verifyError, verifyMessage, activeResult, and isSearched React state
+   * ============================================================================
+   */
   const handleVerifySubmit = (e) => {
     e.preventDefault();
     if (!verifyCode.trim()) {

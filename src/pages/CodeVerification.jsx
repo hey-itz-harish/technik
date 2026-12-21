@@ -12,6 +12,24 @@ import {
   Lock
 } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : CodeVerification
+ * Module / Part : Standalone 2FA Code Verification Page Component
+ * Used In Pages : /verify-code (App.jsx)
+ * Description   : Verifies a 6-digit Email OTP or Microsoft Authenticator TOTP
+ *                 code for a pending login email and establishes an authenticated
+ *                 school portal session.
+ * Parameters    : None (reads email and rememberMe from location.state)
+ * Returns       : {JSX.Element} Redirects to /login if no email, otherwise renders mode selector and OTP form
+ * Conditions    :
+ *   - Condition 1: Fetches MFA status via getMfaStatusApi on mount when email exists, falling back to email-only on failure
+ *   - Condition 2: Redirects immediately to /login via <Navigate> when location.state.email is absent
+ *   - Condition 3: Allows switching between 'mail' and 'msauth' modes only when msAuthEnabled is true
+ * Side Effects  : Queries MFA status API, submits verifyCodeApi, stores auth/CSRF tokens in sessionStorage,
+ *                 and navigates to /schools on successful verification.
+ * ============================================================================
+ */
 export default function CodeVerification() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -49,6 +67,23 @@ export default function CodeVerification() {
     return () => { cancelled = true; };
   }, [email]);
 
+  /**
+   * ============================================================================
+   * Function      : handleOtpChange
+   * Module / Part : Code Verification OTP Digit Input Handler
+   * Used In Pages : /verify-code (CodeVerification.jsx)
+   * Description   : Validates numeric digit input for a single OTP slot,
+   *                 updates state, and advances focus to the next input box.
+   * Parameters    : {number} index - Zero-based OTP box index (0..5)
+   *                 {string} value - Input value from the change event
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Rejects non-digit characters via /^\d*$/ test
+   *   - Condition 2: Stores value.slice(-1) in the otp array and clears errorMessage
+   *   - Condition 3: Focuses inputRefs.current[index + 1] if value is non-empty and index < 5
+   * Side Effects  : Updates otp and errorMessage state; moves DOM focus via inputRefs
+   * ============================================================================
+   */
   const handleOtpChange = (index, value) => {
     if (!/^\d*$/.test(value)) return;
     const newOtp = [...otp];
@@ -61,12 +96,45 @@ export default function CodeVerification() {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleKeyDown
+   * Module / Part : Code Verification OTP Backspace Navigation Handler
+   * Used In Pages : /verify-code (CodeVerification.jsx)
+   * Description   : Shifts focus to the previous OTP box when Backspace is
+   *                 pressed on an empty digit box.
+   * Parameters    : {number} index - Zero-based OTP box index (0..5)
+   *                 {React.KeyboardEvent} e - Keyboard event on the OTP input
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Checks if e.key === 'Backspace'
+   *   - Condition 2: Checks that current digit slot otp[index] is empty
+   *   - Condition 3: Checks index > 0 before focusing inputRefs.current[index - 1]
+   * Side Effects  : Focuses the preceding OTP input element via inputRefs
+   * ============================================================================
+   */
   const handleKeyDown = (index, e) => {
     if (e.key === 'Backspace' && !otp[index] && index > 0) {
       inputRefs.current[index - 1]?.focus();
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleModeSelect
+   * Module / Part : Verification Method Mode Selector Handler
+   * Used In Pages : /verify-code (CodeVerification.jsx)
+   * Description   : Switches verification method between Email OTP ('mail') and
+   *                 Microsoft Authenticator ('msauth') and clears prior code state.
+   * Parameters    : {string} nextMode - Selected verification mode ('mail' | 'msauth')
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Blocks selecting 'msauth' when msAuthEnabled is false
+   *   - Condition 2: Updates mode state to nextMode
+   *   - Condition 3: Resets all 6 otp slots to empty strings and clears errorMessage
+   * Side Effects  : Updates mode, otp, and errorMessage React state
+   * ============================================================================
+   */
   const handleModeSelect = (nextMode) => {
     if (nextMode === 'msauth' && !msAuthEnabled) return;
     setMode(nextMode);
@@ -74,6 +142,22 @@ export default function CodeVerification() {
     setErrorMessage('');
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleVerifySubmit
+   * Module / Part : Code Verification Form Submit Handler
+   * Used In Pages : /verify-code (CodeVerification.jsx)
+   * Description   : Submits the 6-digit verification code and mode to
+   *                 verifyCodeApi, saves session tokens, and navigates to /schools.
+   * Parameters    : {React.FormEvent} e - Form submit event
+   * Returns       : {Promise<void>}
+   * Conditions    :
+   *   - Condition 1: Rejects codes shorter than 6 digits with an inline errorMessage
+   *   - Condition 2: Conditionally persists csrfToken, token, and school.id when present in response
+   *   - Condition 3: Sets technik_school_authenticated='true' and redirects, or clears isVerifying and sets errorMessage on error
+   * Side Effects  : Calls verifyCodeApi, writes session keys to sessionStorage, and navigates to /schools
+   * ============================================================================
+   */
   const handleVerifySubmit = async (e) => {
     e.preventDefault();
     const code = otp.join('');

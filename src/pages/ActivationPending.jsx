@@ -15,12 +15,45 @@ import {
   QrCode
 } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : ActivationPending
+ * Module / Part : School Account Activation Page Component
+ * Used In Pages : /activation-pending (App.jsx)
+ * Description   : Guides newly registered schools through email link activation,
+ *                 supports cross-tab synchronization and status polling, and
+ *                 auto-advances activated accounts to MFA setup or login.
+ * Parameters    : None (reads URL query/hash params, location.state, and localStorage)
+ * Returns       : {JSX.Element} Rendered activation card for waiting, activating, success, or error phase
+ * Conditions    :
+ *   - Condition 1: Starts in 'activating' phase when an activation token is present, otherwise 'waiting'
+ *   - Condition 2: Polls getActivationStatusApi every 3s while in 'waiting' phase and listens for cross-tab events
+ *   - Condition 3: Transitions to 'success' with 6s MFA redirect countdown or 'error' phase with resend support
+ * Side Effects  : Reads/writes localStorage, uses BroadcastChannel and window storage events,
+ *                 runs polling/countdown/cooldown timers, calls activation APIs, and navigates.
+ * ============================================================================
+ */
 export default function ActivationPending() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
 
-  // Robust token & type extractor supporting HashRouter and standard URL queries
+  /**
+   * ============================================================================
+   * Function      : getParam
+   * Module / Part : Activation URL Parameter Extractor
+   * Used In Pages : /activation-pending (ActivationPending.jsx)
+   * Description   : Extracts a query parameter from React Router searchParams,
+   *                 window.location.search, or HashRouter hash query strings.
+   * Parameters    : {string} key - Query parameter name to look up (e.g. 'token', 'type')
+   * Returns       : {string|null} Parameter value if found in any location source, else null
+   * Conditions    :
+   *   - Condition 1: Returns searchParams.get(key) first when present
+   *   - Condition 2: Falls back to window.location.search when running in a browser environment
+   *   - Condition 3: Parses query string inside window.location.hash if '?' exists, otherwise returns null
+   * Side Effects  : None (reads browser window.location if defined)
+   * ============================================================================
+   */
   const getParam = (key) => {
     const fromSearchParam = searchParams.get(key);
     if (fromSearchParam) return fromSearchParam;
@@ -69,7 +102,23 @@ export default function ActivationPending() {
     }
   }, [initialEmail, initialSchoolName]);
 
-  // Broadcast activation success across open tabs and storage
+  /**
+   * ============================================================================
+   * Function      : notifyActivationSuccess
+   * Module / Part : Activation Cross-Tab Broadcast Helper
+   * Used In Pages : /activation-pending (ActivationPending.jsx)
+   * Description   : Publishes account activation success payload to other open
+   *                 tabs via localStorage events and BroadcastChannel.
+   * Parameters    : {Object} payload - Activated account info ({ email, schoolName, mfaSetupToken })
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Wraps localStorage.setItem in try/catch to ignore storage quota/access errors
+   *   - Condition 2: Checks typeof window !== 'undefined' and 'BroadcastChannel' in window before posting
+   *   - Condition 3: Closes BroadcastChannel after posting and catches any channel errors silently
+   * Side Effects  : Writes 'technik_activation_success_event' to localStorage and posts on
+   *                 'technik_activation_channel' BroadcastChannel.
+   * ============================================================================
+   */
   const notifyActivationSuccess = (payload) => {
     try {
       localStorage.setItem('technik_activation_success_event', JSON.stringify({ ...payload, ts: Date.now() }));
@@ -91,6 +140,22 @@ export default function ActivationPending() {
   useEffect(() => {
     if (phase === 'success') return;
 
+    /**
+     * ============================================================================
+     * Function      : handleSuccessPayload
+     * Module / Part : Activation Cross-Tab Sync Payload Handler
+     * Used In Pages : /activation-pending (ActivationPending.jsx)
+     * Description   : Applies activation metadata received from another tab or
+     *                 channel and transitions the current tab into 'success' phase.
+     * Parameters    : {Object} payload - Activation payload ({ email, schoolName, mfaSetupToken })
+     * Returns       : {void}
+     * Conditions    :
+     *   - Condition 1: Exits early if payload is falsy
+     *   - Condition 2: Merges payload fields with previous activatedInfo and initial fallbacks
+     *   - Condition 3: Sets phase state to 'success'
+     * Side Effects  : Updates activatedInfo and phase React state
+     * ============================================================================
+     */
     const handleSuccessPayload = (payload) => {
       if (!payload) return;
       setActivatedInfo((prev) => ({
@@ -101,6 +166,22 @@ export default function ActivationPending() {
       setPhase('success');
     };
 
+    /**
+     * ============================================================================
+     * Function      : handleStorage
+     * Module / Part : Activation Window Storage Event Listener
+     * Used In Pages : /activation-pending (ActivationPending.jsx)
+     * Description   : Listens for cross-tab localStorage activation events and
+     *                 forwards parsed payloads to handleSuccessPayload.
+     * Parameters    : {StorageEvent} e - Browser storage event
+     * Returns       : {void}
+     * Conditions    :
+     *   - Condition 1: Filters for e.key === 'technik_activation_success_event' with non-empty e.newValue
+     *   - Condition 2: Safely parses JSON payload inside try/catch
+     *   - Condition 3: Ignores malformed JSON without throwing
+     * Side Effects  : Invokes handleSuccessPayload on valid cross-tab activation event
+     * ============================================================================
+     */
     const handleStorage = (e) => {
       if (e.key === 'technik_activation_success_event' && e.newValue) {
         try {
@@ -140,6 +221,23 @@ export default function ActivationPending() {
     const targetEmail = activatedInfo.email || initialEmail;
     if (!targetEmail) return;
 
+    /**
+     * ============================================================================
+     * Function      : pollStatus
+     * Module / Part : Activation Status Polling Callback
+     * Used In Pages : /activation-pending (ActivationPending.jsx)
+     * Description   : Polls the backend activation status endpoint for targetEmail
+     *                 and transitions the waiting tab to 'success' once activated.
+     * Parameters    : None (reads targetEmail, type, activatedInfo, initialSchoolName)
+     * Returns       : {Promise<void>}
+     * Conditions    :
+     *   - Condition 1: Calls getActivationStatusApi({ email: targetEmail, type })
+     *   - Condition 2: Advances phase to 'success' and notifies tabs only if res?.isActivated is truthy
+     *   - Condition 3: Catches transient network/API errors silently to retry on the next 3s tick
+     * Side Effects  : Makes HTTP status request, updates activatedInfo/phase state, and
+     *                 broadcasts success via notifyActivationSuccess.
+     * ============================================================================
+     */
     const pollStatus = async () => {
       try {
         const res = await getActivationStatusApi({ email: targetEmail, type });
@@ -228,6 +326,22 @@ export default function ActivationPending() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, countdown]);
 
+  /**
+   * ============================================================================
+   * Function      : handleProceedToMfa
+   * Module / Part : Activation Next-Step Navigation Handler
+   * Used In Pages : /activation-pending (ActivationPending.jsx)
+   * Description   : Navigates the activated school coordinator to the MFA setup
+   *                 wizard when an mfaSetupToken is available, or to /login otherwise.
+   * Parameters    : None (reads activatedInfo from component state)
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Checks if activatedInfo.mfaSetupToken is truthy
+   *   - Condition 2: Navigates to /mfa-setup with email, schoolName, and mfaSetupToken in router state
+   *   - Condition 3: Falls back to navigating to /login with email in router state when token is absent
+   * Side Effects  : Triggers React Router navigation to /mfa-setup or /login
+   * ============================================================================
+   */
   const handleProceedToMfa = () => {
     if (activatedInfo.mfaSetupToken) {
       navigate('/mfa-setup', {
@@ -251,6 +365,22 @@ export default function ActivationPending() {
     return () => clearInterval(t);
   }, [resendCooldown]);
 
+  /**
+   * ============================================================================
+   * Function      : handleResend
+   * Module / Part : Activation Email Resend Handler
+   * Used In Pages : /activation-pending (ActivationPending.jsx)
+   * Description   : Requests a fresh account activation email for the pending
+   *                 institution and enforces a 30-second resend cooldown.
+   * Parameters    : None (reads activatedInfo.email, initialEmail, type, resendCooldown)
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Exits early if targetEmail is empty or resendCooldown > 0
+   *   - Condition 2: Sets resendStatus to 'sending' then 'sent' with 30s cooldown on API resolution
+   *   - Condition 3: Sets resendStatus to 'error' and populates errorMessage on API failure
+   * Side Effects  : Calls resendActivationApi and updates resendStatus, resendCooldown, and errorMessage state
+   * ============================================================================
+   */
   const handleResend = () => {
     const targetEmail = activatedInfo.email || initialEmail;
     if (!targetEmail || resendCooldown > 0) return;

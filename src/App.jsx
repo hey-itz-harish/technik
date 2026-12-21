@@ -27,6 +27,22 @@ import AcademicAssessment from './pages/AcademicAssessment';
 import OlympiadExamPortal from './pages/OlympiadExamPortal';
 import NotFound from './pages/NotFound';
 
+/**
+ * ============================================================================
+ * Function      : ScrollToTop
+ * Module / Part : Root Routing Utility Component (App.jsx)
+ * Used In Pages : All routes rendered inside AppContent (App.jsx)
+ * Description   : Resets browser window and document scroll positions to (0, 0)
+ *                 whenever the router pathname or query string changes.
+ * Parameters    : None (reads pathname and search from react-router-dom useLocation)
+ * Returns       : null (renders no visible DOM elements)
+ * Conditions    :
+ *   - Condition 1: Triggers whenever location.pathname or location.search changes
+ *   - Condition 2: Uses instant scroll behavior to prevent visible scroll animation lag
+ *   - Condition 3: Updates window, documentElement, and body scrollTop for browser compatibility
+ * Side Effects  : Mutates window scroll position and DOM scrollTop properties via useEffect
+ * ============================================================================
+ */
 function ScrollToTop() {
   const { pathname, search } = useLocation();
 
@@ -43,6 +59,23 @@ function ScrollToTop() {
   return null;
 }
 
+/**
+ * ============================================================================
+ * Function      : AppContent
+ * Module / Part : Main Application Layout & Router Content (App.jsx)
+ * Used In Pages : All application routes (/, /about, /for-schools, /catalog, /skill-compass, /register, /dashboard, /schools, /admin, /technik-portal, /login, /academic-assessment, /olympiad-exam, /awards, /verification, /results, /contact, /faq, /privacy, /terms, /refund-policy, *)
+ * Description   : Manages global route transition loading state, enforces fresh-tab Home redirection
+ *                 unless entering via direct action routes/tokens, conditionally hides TopNav/Footer
+ *                 on portal routes, and declares the full HashRouter route table.
+ * Parameters    : registrations (Array), selectedTrack (Object|null), setSelectedTrack (Function), handleRegisterSuccess (Function)
+ * Returns       : JSX element wrapping ScrollToTop, CreativeLoader, TopNav, Routes, and Footer
+ * Conditions    :
+ *   - Condition 1: Redirects fresh tab sessions without direct action routes or token/code params to '/'
+ *   - Condition 2: Shows CreativeLoader for 650ms on pathname or search parameter changes
+ *   - Condition 3: Hides TopNav and Footer when isPortalRoute(location.pathname) evaluates true
+ * Side Effects  : Reads/writes sessionStorage ('technik_tab_session_started'), sets timers, calls navigate and window.scrollTo
+ * ============================================================================
+ */
 function AppContent({ registrations, selectedTrack, setSelectedTrack, handleRegisterSuccess }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -88,6 +121,22 @@ function AppContent({ registrations, selectedTrack, setSelectedTrack, handleRegi
     return () => clearTimeout(timer);
   }, [location.pathname, location.search]);
 
+  /**
+   * ============================================================================
+   * Function      : isPortalRoute
+   * Module / Part : Route Classification Helper (App.jsx -> AppContent)
+   * Used In Pages : AppContent layout wrapper (controls TopNav and Footer visibility)
+   * Description   : Determines whether the current URL path corresponds to an authenticated
+   *                 portal, exam, or auth flow route where public chrome should be hidden.
+   * Parameters    : path (string) - Current router pathname from location.pathname
+   * Returns       : boolean - True if path matches or starts with any portalPrefixes entry
+   * Conditions    :
+   *   - Condition 1: Normalizes null/undefined path via fallback to '' and lowercases it
+   *   - Condition 2: Matches exact prefix equality (current === prefix)
+   *   - Condition 3: Matches nested sub-routes (current.startsWith(prefix + '/'))
+   * Side Effects  : None
+   * ============================================================================
+   */
   const isPortalRoute = (path) => {
     const current = (path || '').toLowerCase();
     const portalPrefixes = [
@@ -169,6 +218,22 @@ function AppContent({ registrations, selectedTrack, setSelectedTrack, handleRegi
   );
 }
 
+/**
+ * ============================================================================
+ * Function      : App
+ * Module / Part : Root Application Component (App.jsx)
+ * Used In Pages : Application entry point mounted in main.jsx (wraps all routes)
+ * Description   : Initializes top-level registrations and selectedTrack state, hydrates saved
+ *                 registrations from localStorage, and renders Router around AppContent.
+ * Parameters    : None
+ * Returns       : JSX element containing HashRouter and AppContent with state props
+ * Conditions    :
+ *   - Condition 1: Checks localStorage for 'technik_registrations' on initial mount
+ *   - Condition 2: Safely parses stored JSON inside try/catch with silent fallback on parse error
+ *   - Condition 3: Passes registration state and handlers down to Register, Dashboard, and Verification routes
+ * Side Effects  : Reads localStorage ('technik_registrations') on mount via useEffect
+ * ============================================================================
+ */
 function App() {
   const [registrations, setRegistrations] = useState([]);
   const [selectedTrack, setSelectedTrack] = useState(null);
@@ -184,6 +249,22 @@ function App() {
     }
   }, []);
 
+  /**
+   * ============================================================================
+   * Function      : handleRegisterSuccess
+   * Module / Part : Registration State Callback (App.jsx -> App)
+   * Used In Pages : /register (passed as onRegisterSuccess prop to Register.jsx)
+   * Description   : Prepends a newly completed registration record to the in-memory registrations
+   *                 list and persists the updated array to localStorage.
+   * Parameters    : newReg (Object) - Newly submitted registration entry; reads registrations state
+   * Returns       : void (updates React registrations state and localStorage)
+   * Conditions    :
+   *   - Condition 1: Prepends newReg ahead of existing registrations array items
+   *   - Condition 2: Serializes updated array to JSON string before storing
+   *   - Condition 3: Relies on current registrations closure state from App component
+   * Side Effects  : Updates React state (setRegistrations) and writes to localStorage ('technik_registrations')
+   * ============================================================================
+ */
   const handleRegisterSuccess = (newReg) => {
     const updated = [newReg, ...registrations];
     setRegistrations(updated);

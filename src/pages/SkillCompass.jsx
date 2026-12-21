@@ -2,6 +2,23 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Compass, RefreshCw, ArrowRight, Award, CheckCircle2, Check, X, Layers } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : SkillCompass
+ * Module / Part : Page Component (SkillCompass.jsx)
+ * Used In Pages : /skill-compass (rendered inside AppContent in App.jsx)
+ * Description   : Provides the Skill Compass Hub featuring two interactive modes:
+ *                 a 6-question cognitive track discovery quiz with match scoring,
+ *                 and a 50-level rotated flashcard practice deck across 8 tracks.
+ * Parameters    : onSelectTrack (Function|undefined) - Optional callback to preselect the matched Olympiad track
+ * Returns       : JSX element rendering the quiz or 50-level flashcard practice UI
+ * Conditions    :
+ *   - Condition 1: Switches view between 'quiz' and 'practice' based on activeSubTab state
+ *   - Condition 2: Displays either active question card or matched track result card in quiz mode
+ *   - Condition 3: Conditionally renders back preview cards when activeLevel < 49 or < 50
+ * Side Effects  : Triggers router navigation to '/register' and uses setTimeout for card swipe animation
+ * ============================================================================
+ */
 export default function SkillCompass({ onSelectTrack }) {
   const navigate = useNavigate();
   
@@ -78,6 +95,23 @@ export default function SkillCompass({ onSelectTrack }) {
   const [resultTrack, setResultTrack] = useState("");
   const [matchPercentage, setMatchPercentage] = useState(0);
 
+  /**
+   * ============================================================================
+   * Function      : handleAnswerSelect
+   * Module / Part : Quiz Answer Handler (SkillCompass.jsx -> SkillCompass)
+   * Used In Pages : /skill-compass (Skill Discovery Quiz option buttons)
+   * Description   : Appends the chosen option's track to answers, advances to the
+   *                 next question, or tallies track frequencies on the final
+   *                 question to compute and display the top recommended track.
+   * Parameters    : track (string) - Track identifier associated with the selected answer
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Advances currentQuestion when currentQuestion < questions.length - 1
+   *   - Condition 2: Tallies trackCounts on final question with 'Coding & Algorithms' tie/default fallback
+   *   - Condition 3: Generates a match percentage between 86 and 98 and sets showResult to true
+   * Side Effects  : Updates answers, currentQuestion, resultTrack, matchPercentage, and showResult state
+   * ============================================================================
+   */
   const handleAnswerSelect = (track) => {
     const updatedAnswers = [...answers, track];
     setAnswers(updatedAnswers);
@@ -107,6 +141,22 @@ export default function SkillCompass({ onSelectTrack }) {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleRetake
+   * Module / Part : Quiz Reset Handler (SkillCompass.jsx -> SkillCompass)
+   * Used In Pages : /skill-compass (Skill Discovery Quiz result screen)
+   * Description   : Resets all quiz progress, collected answers, and result
+   *                 display state so the user can retake the Skill Compass quiz.
+   * Parameters    : None
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Resets currentQuestion index back to 0
+   *   - Condition 2: Clears answers array and hides result card (showResult = false)
+   *   - Condition 3: Clears resultTrack string and resets matchPercentage to 0
+   * Side Effects  : Resets quiz React state hooks
+   * ============================================================================
+   */
   const handleRetake = () => {
     setCurrentQuestion(0);
     setAnswers([]);
@@ -115,6 +165,22 @@ export default function SkillCompass({ onSelectTrack }) {
     setMatchPercentage(0);
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleRegisterResult
+   * Module / Part : Registration Redirect Handler (SkillCompass.jsx -> SkillCompass)
+   * Used In Pages : /skill-compass (Skill Discovery Quiz result CTA button)
+   * Description   : Passes the recommended resultTrack to the onSelectTrack prop
+   *                 callback and navigates the user to the registration route.
+   * Parameters    : None (reads resultTrack from component state and onSelectTrack prop)
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Invokes onSelectTrack(resultTrack) before navigating
+   *   - Condition 2: Redirects unconditionally to '/register' via useNavigate
+   *   - Condition 3: Assumes onSelectTrack prop is provided when result CTA is triggered
+   * Side Effects  : Invokes parent callback and navigates to '/register'
+   * ============================================================================
+   */
   const handleRegisterResult = () => {
     onSelectTrack(resultTrack);
     navigate('/register');
@@ -140,6 +206,22 @@ export default function SkillCompass({ onSelectTrack }) {
   const [isAnimatingNext, setIsAnimatingNext] = useState(false);
 
   // Helper to get difficulty tier badge
+  /**
+   * ============================================================================
+   * Function      : getTierInfo
+   * Module / Part : Difficulty Tier Helper (SkillCompass.jsx -> SkillCompass)
+   * Used In Pages : /skill-compass (50-level flashcard practice header and question generator)
+   * Description   : Maps a numeric flashcard level (1–50) to its difficulty tier
+   *                 label, badge CSS class, and level range display string.
+   * Parameters    : level (number) - Active flashcard level from 1 to 50
+   * Returns       : Object with { label, badgeStyle, range } properties
+   * Conditions    :
+   *   - Condition 1: Returns 'Beginner Foundation' (badge-indigo) for level <= 10
+   *   - Condition 2: Returns 'Intermediate Mastery' (badge-purple) for level <= 25
+   *   - Condition 3: Returns 'Advanced Challenger' (badge-cyan) for level <= 40, else 'National Grandmaster'
+   * Side Effects  : None
+   * ============================================================================
+   */
   const getTierInfo = (level) => {
     if (level <= 10) return { label: "Beginner Foundation", badgeStyle: "badge-indigo", range: "Levels 1–10" };
     if (level <= 25) return { label: "Intermediate Mastery", badgeStyle: "badge-purple", range: "Levels 11–25" };
@@ -148,6 +230,22 @@ export default function SkillCompass({ onSelectTrack }) {
   };
 
   // Scaled question generator for Levels 1 to 50
+  /**
+   * ============================================================================
+   * Function      : getQuestionForLevel
+   * Module / Part : Flashcard Question Generator (SkillCompass.jsx -> SkillCompass)
+   * Used In Pages : /skill-compass (active flashcard and next-card preview in practice deck)
+   * Description   : Generates or returns a curated question, 4 answer options,
+   *                 correct option index, and explanation for a given track and level.
+   * Parameters    : track (string) - Selected practice track name; lvl (number) - Level 1..50
+   * Returns       : Object { q: string, options: string[], correct: number, explanation: string }
+   * Conditions    :
+   *   - Condition 1: Returns curated JS/algorithm questions for 'Coding & Algorithms' milestone levels (1, 2, 5, 15, 30, 50)
+   *   - Condition 2: Returns curated mental calculation questions for 'Mental Math Arena' and 'Abacus Championship'
+   *   - Condition 3: Falls back to dynamically scaled track/level prompt templates for all remaining levels and tracks
+   * Side Effects  : None
+   * ============================================================================
+   */
   const getQuestionForLevel = (track, lvl) => {
     const tier = getTierInfo(lvl);
 
@@ -262,12 +360,45 @@ export default function SkillCompass({ onSelectTrack }) {
   const nextLevelQ = getQuestionForLevel(practiceTrack, Math.min(50, activeLevel + 1));
   const currentTier = getTierInfo(activeLevel);
 
+  /**
+   * ============================================================================
+   * Function      : handleSelectOption
+   * Module / Part : Flashcard Option Handler (SkillCompass.jsx -> SkillCompass)
+   * Used In Pages : /skill-compass (50-level flashcard option buttons)
+   * Description   : Records the index of the user's chosen option on the active
+   *                 flashcard when the card is neither submitted nor mid-transition.
+   * Parameters    : idx (number) - Zero-based index of the clicked option (0..3)
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Ignores selection if isSubmitted is already true
+   *   - Condition 2: Ignores selection while isAnimatingNext card swipe is active
+   *   - Condition 3: Updates selectedOpt state to idx when interactive
+   * Side Effects  : Updates selectedOpt state via setSelectedOpt
+   * ============================================================================
+   */
   const handleSelectOption = (idx) => {
     if (!isSubmitted && !isAnimatingNext) {
       setSelectedOpt(idx);
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleCheckAnswer
+   * Module / Part : Flashcard Submission Handler (SkillCompass.jsx -> SkillCompass)
+   * Used In Pages : /skill-compass (50-level flashcard 'Check Answer' button)
+   * Description   : Evaluates the selected flashcard option against the current
+   *                 question's correct index, reveals feedback, and records level
+   *                 completion if answered accurately.
+   * Parameters    : None (reads selectedOpt, isSubmitted, currentLevelQ, activeLevel, completedLevels)
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Returns early if selectedOpt is null or answer is already submitted
+   *   - Condition 2: Sets isSubmitted to true and checks selectedOpt === currentLevelQ.correct
+   *   - Condition 3: Appends activeLevel to completedLevels only if not already included
+   * Side Effects  : Updates isSubmitted and completedLevels React state
+   * ============================================================================
+   */
   const handleCheckAnswer = () => {
     if (selectedOpt === null || isSubmitted) return;
     setIsSubmitted(true);
@@ -279,6 +410,23 @@ export default function SkillCompass({ onSelectTrack }) {
   };
 
   // Stack Flashcard Swipe Action: Top Card Flips Out
+  /**
+   * ============================================================================
+   * Function      : handleProceedNextCard
+   * Module / Part : Flashcard Deck Advance Handler (SkillCompass.jsx -> SkillCompass)
+   * Used In Pages : /skill-compass (50-level flashcard 'Next Flashcard' button)
+   * Description   : Triggers the slide-out animation for the current flashcard and
+   *                 advances activeLevel after 380ms while resetting selection and
+   *                 submission states for the incoming card.
+   * Parameters    : None (reads activeLevel and isAnimatingNext from state)
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Executes only when activeLevel < 50 and !isAnimatingNext
+   *   - Condition 2: Sets isAnimatingNext to true immediately to start CSS transition
+   *   - Condition 3: Increments activeLevel and clears selectedOpt/isSubmitted after 380ms delay
+   * Side Effects  : Schedules a 380ms setTimeout and updates activeLevel, selectedOpt, isSubmitted, isAnimatingNext
+   * ============================================================================
+   */
   const handleProceedNextCard = () => {
     if (activeLevel < 50 && !isAnimatingNext) {
       setIsAnimatingNext(true);
@@ -292,6 +440,22 @@ export default function SkillCompass({ onSelectTrack }) {
     }
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleSelectLevelFromGrid
+   * Module / Part : Flashcard Level Jump Handler (SkillCompass.jsx -> SkillCompass)
+   * Used In Pages : /skill-compass (50-level grid selector buttons)
+   * Description   : Jumps directly to any flashcard level (1–50) selected from
+   *                 the level grid and resets prior option/submission state.
+   * Parameters    : lvlNum (number) - Target flashcard level number (1..50)
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Blocks level switching while isAnimatingNext transition is running
+   *   - Condition 2: Sets activeLevel directly to lvlNum
+   *   - Condition 3: Clears selectedOpt to null and resets isSubmitted to false
+   * Side Effects  : Updates activeLevel, selectedOpt, and isSubmitted state
+   * ============================================================================
+   */
   const handleSelectLevelFromGrid = (lvlNum) => {
     if (!isAnimatingNext) {
       setActiveLevel(lvlNum);

@@ -17,6 +17,23 @@ import {
   FileText
 } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : FAQ
+ * Module / Part : FAQ Support Page Component (src/pages/FAQ.jsx)
+ * Used In Pages : Route "/faq" (App.jsx)
+ * Description   : Renders the interactive Support Center FAQ page with keyword
+ *                 search, category filter pills, legal policy quick links,
+ *                 expandable FAQ accordion items, and contact support banner.
+ * Parameters    : None (manages searchQuery, activeCategory, and openFaq state)
+ * Returns       : JSX.Element - Full FAQ page with filtering and accordion UI
+ * Conditions    :
+ *   - Condition 1: Filters faqData by activeCategory === 'all' or matching category plus trimmed lowercase searchQuery
+ *   - Condition 2: Displays empty state with reset button when filteredFaqs.length === 0
+ *   - Condition 3: Renders specialized process steps (faq.isProcess) or contact actions (faq.isContact) when open
+ * Side Effects  : Updates searchQuery, activeCategory, and openFaq local React state
+ * ============================================================================
+ */
 export default function FAQ() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('all');
@@ -173,6 +190,22 @@ export default function FAQ() {
     return matchesCategory && matchesQuery;
   });
 
+  /**
+   * ============================================================================
+   * Function      : toggleAccordion
+   * Module / Part : FAQ Accordion Toggle Handler (src/pages/FAQ.jsx)
+   * Used In Pages : Route "/faq" inside FAQ accordion question buttons
+   * Description   : Expands the selected FAQ item or collapses it if it is
+   *                 currently open, enforcing single-item accordion expansion.
+   * Parameters    : id (string) - Unique identifier of the clicked FAQ entry
+   * Returns       : void - Updates openFaq state
+   * Conditions    :
+   *   - Condition 1: Sets openFaq to null if openFaq === id (collapses currently open item)
+   *   - Condition 2: Sets openFaq to id when a different or closed FAQ item is selected
+   *   - Condition 3: Drives aria-expanded attribute and conditional answer container rendering
+   * Side Effects  : Updates openFaq component state
+   * ============================================================================
+   */
   const toggleAccordion = (id) => {
     setOpenFaq(openFaq === id ? null : id);
   };

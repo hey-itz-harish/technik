@@ -34,6 +34,23 @@ import {
   Zap
 } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : AnimatedNumber
+ * Module / Part : Helper UI Component (Catalog.jsx)
+ * Used In Pages : /catalog (Catalog.jsx hero metrics strip and stats banner)
+ * Description   : Animates a numeric counter from 0 to a target value using
+ *                 an easeOutCubic requestAnimationFrame loop triggered when the
+ *                 element enters the viewport via IntersectionObserver.
+ * Parameters    : target (number), suffix (string), prefix (string), duration (number, default 1400), formatIndian (boolean, default true)
+ * Returns       : JSX <span> element displaying the formatted counter value
+ * Conditions    :
+ *   - Condition 1: Respects prefers-reduced-motion by initializing display directly to target
+ *   - Condition 2: Falls back to immediate startAnimation if IntersectionObserver is unavailable
+ *   - Condition 3: Formats output using 'en-IN' locale when formatIndian is true, else 'en-US'
+ * Side Effects  : Registers IntersectionObserver, schedules requestAnimationFrame callbacks, updates display state
+ * ============================================================================
+ */
 function AnimatedNumber({ target, suffix = '', prefix = '', duration = 1400, formatIndian = true }) {
   const prefersReduced =
     typeof window !== 'undefined' &&
@@ -47,11 +64,44 @@ function AnimatedNumber({ target, suffix = '', prefix = '', duration = 1400, for
     const node = elRef.current;
     if (!node || prefersReduced) return;
 
+    /**
+     * ============================================================================
+     * Function      : startAnimation
+     * Module / Part : Animation Trigger Helper (Catalog.jsx -> AnimatedNumber)
+     * Used In Pages : /catalog (inside AnimatedNumber useEffect)
+     * Description   : Guards against duplicate runs using startedRef and initiates
+     *                 the requestAnimationFrame easing loop from the current timestamp.
+     * Parameters    : None (reads startedRef, duration, target; calls step)
+     * Returns       : void
+     * Conditions    :
+     *   - Condition 1: Returns early if startedRef.current is already true
+     *   - Condition 2: Marks startedRef.current = true before starting animation frames
+     *   - Condition 3: Captures baseline timestamp via performance.now() for progress math
+     * Side Effects  : Mutates startedRef.current and schedules requestAnimationFrame(step)
+     * ============================================================================
+     */
     const startAnimation = () => {
       if (startedRef.current) return;
       startedRef.current = true;
       const startTime = performance.now();
 
+      /**
+       * ============================================================================
+       * Function      : step
+       * Module / Part : Frame Step Callback (Catalog.jsx -> AnimatedNumber -> startAnimation)
+       * Used In Pages : /catalog (inside AnimatedNumber animation loop)
+       * Description   : Computes elapsed animation progress, applies cubic ease-out,
+       *                 updates displayed integer state, and requests the next frame
+       *                 until progress reaches 1.
+       * Parameters    : now (DOMHighResTimeStamp) - Current frame time from requestAnimationFrame
+       * Returns       : void (updates display state and conditionally schedules next frame)
+       * Conditions    :
+       *   - Condition 1: Clamps progress ratio between 0 and 1 via Math.min(1, elapsed / duration)
+       *   - Condition 2: Applies easeOutCubic formula (1 - (1 - progress)^3) before rounding
+       *   - Condition 3: Continues scheduling requestAnimationFrame(step) while progress < 1
+       * Side Effects  : Updates React state via setDisplay and schedules requestAnimationFrame
+       * ============================================================================
+       */
       const step = (now) => {
         const elapsed = now - startTime;
         const progress = Math.min(1, elapsed / duration);
@@ -99,6 +149,24 @@ function AnimatedNumber({ target, suffix = '', prefix = '', duration = 1400, for
   );
 }
 
+/**
+ * ============================================================================
+ * Function      : Catalog
+ * Module / Part : Page Component (Catalog.jsx)
+ * Used In Pages : /catalog (rendered inside AppContent in App.jsx)
+ * Description   : Renders the Technik Olympiad Catalog & Portal overview page,
+ *                 displaying the interactive 3D-tilt hero, animated metrics,
+ *                 8 selectable Olympiad category cards with spotlight bar,
+ *                 institutional stats, benefits, 5-step timeline, and live updates.
+ * Parameters    : onSelectTrack (Function|undefined) - Optional callback invoked when a user selects an Olympiad track
+ * Returns       : JSX element representing the complete Olympiad Catalog page
+ * Conditions    :
+ *   - Condition 1: Filters fetched news items to published entries (isPublished !== false) capped at 4
+ *   - Condition 2: Conditionally renders active exam windows chip only when liveExamsCount > 0
+ *   - Condition 3: Falls back to categories[0] if activeCategoryIdx is out of bounds
+ * Side Effects  : Fetches getNewsEventsApi and getPublicOlympiadTestsApi on mount; starts 3000ms interval timer
+ * ============================================================================
+ */
 export default function Catalog({ onSelectTrack }) {
   const navigate = useNavigate();
   const [activeCategoryIdx, setActiveCategoryIdx] = useState(0);
@@ -137,6 +205,22 @@ export default function Catalog({ onSelectTrack }) {
     return () => clearInterval(id);
   }, []);
 
+  /**
+   * ============================================================================
+   * Function      : handleTrackClick
+   * Module / Part : Event Handler (Catalog.jsx -> Catalog)
+   * Used In Pages : /catalog (category cards and spotlight registration CTA)
+   * Description   : Notifies the parent App state of the chosen Olympiad track
+   *                 if onSelectTrack is provided, then navigates to /register.
+   * Parameters    : trackName (string) - Display name of the selected Olympiad track
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Invokes onSelectTrack(trackName) only when the callback prop is truthy
+   *   - Condition 2: Unconditionally navigates the user to '/register' via useNavigate
+   *   - Condition 3: Safe to call with any category card or spotlight button click
+   * Side Effects  : Updates parent selectedTrack state and triggers router navigation to '/register'
+   * ============================================================================
+   */
   const handleTrackClick = (trackName) => {
     if (onSelectTrack) onSelectTrack(trackName);
     navigate('/register');
@@ -314,6 +398,22 @@ export default function Catalog({ onSelectTrack }) {
     }
   ];
 
+  /**
+   * ============================================================================
+   * Function      : handleHeroMouseMove
+   * Module / Part : Pointer Move Handler (Catalog.jsx -> Catalog)
+   * Used In Pages : /catalog (hero right image container onMouseMove)
+   * Description   : Calculates normalized cursor offsets relative to the hero image
+   *                 bounding box and updates tilt X/Y angles for subtle 3D perspective.
+   * Parameters    : e (React.MouseEvent<HTMLDivElement>) - Mouse move event on hero right column
+   * Returns       : void (updates tilt state)
+   * Conditions    :
+   *   - Condition 1: Computes pointer ratios normalized around center (-0.5 to 0.5)
+   *   - Condition 2: Scales rotation to +/- 5 degrees on X and inverted Y axes
+   *   - Condition 3: Paired with onMouseLeave reset to { x: 0, y: 0 } in JSX
+   * Side Effects  : Updates component tilt state via setTilt
+   * ============================================================================
+   */
   const handleHeroMouseMove = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = ((e.clientX - rect.left) / rect.width - 0.5) * 10;

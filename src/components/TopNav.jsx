@@ -23,10 +23,42 @@ import {
   LogIn
 } from 'lucide-react';
 
+/**
+ * ============================================================================
+ * Function      : TopNav
+ * Module / Part : Shared Site Header & Navigation Component (TopNav.jsx)
+ * Used In Pages : All public routes in AppContent (App.jsx) when !isPortalRoute(location.pathname)
+ * Description   : Renders the sticky top utility bar (support contacts, Login, Exam Center, socials),
+ *                 main desktop navigation bar with active route highlighting, Register CTA, and mobile drawer.
+ * Parameters    : None (uses router location via useLocation and local isOpen drawer toggle state)
+ * Returns       : JSX header element with utility bar, desktop nav links, and conditional mobile drawer
+ * Conditions    :
+ *   - Condition 1: Highlights active navigation items by comparing location.pathname via isActive
+ *   - Condition 2: Conditionally renders mobileDrawer only when isOpen state is true
+ *   - Condition 3: Closes mobile drawer (setIsOpen(false)) whenever the logo or any mobile drawer link is clicked
+ * Side Effects  : Updates local isOpen state on menu interactions; injects responsive/animation CSS in document.head
+ * ============================================================================
+ */
 export default function TopNav() {
   const location = useLocation();
   const [isOpen, setIsOpen] = useState(false);
 
+  /**
+   * ============================================================================
+   * Function      : isActive
+   * Module / Part : Route Active-State Helper (TopNav.jsx -> TopNav)
+   * Used In Pages : TopNav desktop and mobile navigation links across public pages
+   * Description   : Checks whether a given route path strictly matches the current router pathname
+   *                 so active styling and colors can be applied to navigation links.
+   * Parameters    : path (string) - Target route path to compare against location.pathname
+   * Returns       : boolean - True when location.pathname === path, otherwise false
+   * Conditions    :
+   *   - Condition 1: Performs strict equality comparison between location.pathname and path
+   *   - Condition 2: Used in combination with OR check for '/results' and '/verification' alias routes
+   *   - Condition 3: Drives conditional active-link class, orange highlight color, and font weight
+   * Side Effects  : None
+   * ============================================================================
+   */
   const isActive = (path) => {
     return location.pathname === path;
   };

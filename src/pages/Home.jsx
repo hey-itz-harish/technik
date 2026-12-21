@@ -33,6 +33,23 @@ import {
 } from 'lucide-react';
 import { getNewsEventsApi } from '../services/api';
 
+/**
+ * ============================================================================
+ * Function      : Home
+ * Module / Part : Home Page Component (src/pages/Home.jsx)
+ * Used In Pages : Route "/" (App.jsx)
+ * Description   : Renders the main Technik Olympiad landing page with hero
+ *                 parallax showcase, key stats, initiatives, action cards,
+ *                 live upcoming events and news feeds, focus metrics, and trust bar.
+ * Parameters    : None (manages mouseTilt, newsList, upcomingEvents, heroVisualRef)
+ * Returns       : JSX.Element - Full home page layout
+ * Conditions    :
+ *   - Condition 1: Renders up to 5 upcoming events or fallback empty notice when upcomingEvents.length === 0
+ *   - Condition 2: Renders up to 5 latest news items or fallback empty notice when newsList.length === 0
+ *   - Condition 3: Applies 3D perspective tilt transform from mouseTilt state and conditional transition timing
+ * Side Effects  : Fetches live news/events on mount via loadLiveNewsEvents, attaches IntersectionObserver for .reveal-on-scroll elements
+ * ============================================================================
+ */
 export default function Home() {
   const [mouseTilt, setMouseTilt] = useState({ x: 0, y: 0 });
   const [newsList, setNewsList] = useState([]);
@@ -43,6 +60,22 @@ export default function Home() {
   useEffect(() => {
     let isMounted = true;
 
+    /**
+     * ============================================================================
+     * Function      : loadLiveNewsEvents
+     * Module / Part : Home Data Loader Helper (src/pages/Home.jsx)
+     * Used In Pages : Route "/" inside Home component mount useEffect
+     * Description   : Fetches published news and event records from the backend
+     *                 API and normalizes them into newsList and upcomingEvents state.
+     * Parameters    : None (uses isMounted flag and news1Img/news2Img/news3Img fallbacks)
+     * Returns       : Promise<void> - Updates newsList and upcomingEvents state
+     * Conditions    :
+     *   - Condition 1: Only updates React state if isMounted && res?.items is truthy
+     *   - Condition 2: Filters item.type === 'NEWS' / 'EVENT' with item.isPublished !== false
+     *   - Condition 3: Swallows fetch errors silently to preserve initial empty arrays
+     * Side Effects  : Calls getNewsEventsApi('', true) network request and updates component state
+     * ============================================================================
+     */
     async function loadLiveNewsEvents() {
       try {
         const res = await getNewsEventsApi('', true);
@@ -101,6 +134,22 @@ export default function Home() {
     };
   }, []);
 
+  /**
+   * ============================================================================
+   * Function      : handleMouseMoveHero
+   * Module / Part : Hero Parallax Pointer Handler (src/pages/Home.jsx)
+   * Used In Pages : Route "/" inside Home hero visual container
+   * Description   : Computes normalized pointer offset relative to heroVisualRef
+   *                 bounds and updates mouseTilt state for 3D card parallax.
+   * Parameters    : e (React.MouseEvent<HTMLDivElement>) - Mouse move event
+   * Returns       : void - Updates mouseTilt { x, y } state
+   * Conditions    :
+   *   - Condition 1: Returns early if heroVisualRef.current is null/unmounted
+   *   - Condition 2: Normalizes cursor coordinates around element center within [-1, 1] range
+   *   - Condition 3: Scales tilt angles to +-10 degrees on x and inverted y axes
+   * Side Effects  : Reads DOM layout via getBoundingClientRect() and updates mouseTilt state
+   * ============================================================================
+   */
   const handleMouseMoveHero = (e) => {
     if (!heroVisualRef.current) return;
     const rect = heroVisualRef.current.getBoundingClientRect();
@@ -109,6 +158,22 @@ export default function Home() {
     setMouseTilt({ x: x * 10, y: -y * 10 });
   };
 
+  /**
+   * ============================================================================
+   * Function      : handleMouseLeaveHero
+   * Module / Part : Hero Parallax Reset Handler (src/pages/Home.jsx)
+   * Used In Pages : Route "/" inside Home hero visual container
+   * Description   : Resets the 3D parallax tilt state back to neutral origin
+   *                 when the pointer leaves the hero visual frame.
+   * Parameters    : None
+   * Returns       : void - Resets mouseTilt state to { x: 0, y: 0 }
+   * Conditions    :
+   *   - Condition 1: Triggered unconditionally on mouseleave of heroVisualRef container
+   *   - Condition 2: Setting x === 0 engages the slower 0.6s ease return transition in inline styles
+   *   - Condition 3: Safe to invoke regardless of prior mouseTilt values
+   * Side Effects  : Updates mouseTilt component state
+   * ============================================================================
+   */
   const handleMouseLeaveHero = () => {
     setMouseTilt({ x: 0, y: 0 });
   };
