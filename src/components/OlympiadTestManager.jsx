@@ -1041,7 +1041,7 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
    * ============================================================================
    */
   const handleCopyAccessCode = (code) => {
-    const candidateLink = `${window.location.origin}/#/olympiad-exam?code=${code}`;
+    const candidateLink = `${window.location.origin}/olympiad-exam?code=${code}`;
     navigator.clipboard.writeText(`${code} (Exam Link: ${candidateLink})`);
     showToast('info', 'Copied to Clipboard', `Access Code "${code}" and Candidate Exam Link copied.`);
   };
@@ -1628,7 +1628,7 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
             </div>
 
             <a
-              href={`${window.location.origin}/#/olympiad-exam`}
+              href={`${window.location.origin}/olympiad-exam`}
               target="_blank"
               rel="noopener noreferrer"
               style={styles.previewExamLink}
@@ -1776,7 +1776,7 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
                                 </button>
                               </div>
                               <a
-                                href={`${window.location.origin}/#/olympiad-exam?code=${s.accessCode}`}
+                                href={`${window.location.origin}/olympiad-exam?code=${s.accessCode}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 style={{ fontSize: '11px', color: '#0284c7', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px' }}

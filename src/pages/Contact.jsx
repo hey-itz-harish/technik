@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import contactGirlImg from '../assets/contact_banner_girl_sign.jpg';
 import { submitContactEnquiryApi } from '../services/api';
 import {
@@ -43,15 +43,21 @@ import {
  * ============================================================================
  */
 export default function Contact() {
-  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const formRef = useRef(null);
+
+  const initialSubject =
+    location.state?.subject ||
+    new URLSearchParams(location.search).get('subject') ||
+    '';
 
   // Form State
   const [formData, setFormData] = useState({
     name: '',
     email: '',
     phone: '',
-    subject: searchParams.get('subject') || '',
+    subject: initialSubject,
     message: ''
   });
   const [fieldErrors, setFieldErrors] = useState({});
@@ -59,13 +65,16 @@ export default function Contact() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [serverError, setServerError] = useState('');
 
-  // Prefill subject from URL query parameters (e.g. /contact?subject=Hosting%20Partner)
+  // Prefill subject from navigation state (and strip any legacy ?subject= query param cleanly)
   useEffect(() => {
-    const subjParam = searchParams.get('subject');
+    const subjParam = location.state?.subject || new URLSearchParams(location.search).get('subject');
     if (subjParam) {
       setFormData(prev => ({ ...prev, subject: subjParam }));
     }
-  }, [searchParams]);
+    if (location.search) {
+      navigate(location.pathname, { replace: true, state: { subject: subjParam || '' } });
+    }
+  }, [location.state, location.search, location.pathname, navigate]);
 
   /**
    * ============================================================================

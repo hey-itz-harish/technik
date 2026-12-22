@@ -430,14 +430,14 @@ export default function SkillCompassModal({ student, onClose, onUpdated }) {
    * Parameters    : None (reads portfolio.registrationNumber and student.id from component scope)
    * Returns       : void (writes URL to clipboard and shows temporary copied feedback)
    * Conditions    :
-   *   - Condition 1: Uses portfolio.registrationNumber as report query param with student.id fallback
+   *   - Condition 1: Constructs a clean /awards URL without exposing query strings in the browser URL bar
    *   - Condition 2: Sets copySuccess to true and triggers an info toast notification
    *   - Condition 3: Resets copySuccess back to false after 3000ms
    * Side Effects  : Writes to navigator.clipboard, calls showToast, schedules a 3000ms setTimeout
    * ============================================================================
    */
   const handleCopyShareLink = () => {
-    const shareUrl = `${window.location.origin}/awards?report=${portfolio.registrationNumber || student.id}`;
+    const shareUrl = `${window.location.origin}/awards`;
     navigator.clipboard.writeText(shareUrl);
     setCopySuccess(true);
     showToast('info', 'Link Copied', 'Shareable report link copied to clipboard!');

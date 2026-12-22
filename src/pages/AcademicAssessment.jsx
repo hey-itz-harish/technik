@@ -265,7 +265,8 @@ export default function AcademicAssessment() {
                 </button>
 
                 <Link
-                  to="/schools?tab=academic-assessment"
+                  to="/schools"
+                  state={{ tab: 'academic-assessment' }}
                   style={styles.heroEvaluationBtn}
                   className="hero-eval-btn"
                 >
@@ -512,7 +513,8 @@ export default function AcademicAssessment() {
 
               <div style={{ marginTop: '1.5rem', display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
                 <Link
-                  to="/schools?tab=academic-assessment"
+                  to="/schools"
+                  state={{ tab: 'academic-assessment' }}
                   style={styles.launchEvalBtn}
                   className="launch-eval-btn"
                 >

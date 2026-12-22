@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Shield,
   ShieldCheck,
@@ -65,6 +65,7 @@ import {
  */
 export default function OlympiadExamPortal() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
 
   // Phase: 'VERIFY' | 'PREFLIGHT' | 'INTRO' | 'EXAM' | 'BLOCKED' | 'RESUME_INTERRUPT_PROMPT' | 'SUBMITTED' | 'PAUSED_ERROR'
@@ -72,7 +73,7 @@ export default function OlympiadExamPortal() {
 
 
   // Candidate & Test Configuration
-  const [accessCodeInput, setAccessCodeInput] = useState(() => searchParams.get('code') || '');
+  const [accessCodeInput, setAccessCodeInput] = useState(() => location.state?.accessCode || searchParams.get('code') || '');
   const [verifyLoading, setVerifyLoading] = useState(false);
   const [verifyError, setVerifyError] = useState('');
   const [examData, setExamData] = useState(null);
@@ -113,6 +114,7 @@ export default function OlympiadExamPortal() {
   const currentQIndexRef = useRef(0);
   const answersRef = useRef({});
   const submitExamRef = useRef(null);
+  const autoVerifiedCodeRef = useRef('');
 
   useEffect(() => {
     isBlockedRef.current = isBlocked;
@@ -122,13 +124,20 @@ export default function OlympiadExamPortal() {
     answersRef.current = answers;
   }, [isBlocked, phase, timeRemaining, currentQIndex, answers]);
 
-  // Auto-verify if code query param is present
+  // Auto-verify once per access code passed via state or initial URL query, then keep URL bar clean
   useEffect(() => {
-    const codeFromUrl = searchParams.get('code');
-    if (codeFromUrl && !examData) {
+    const codeFromUrl = (location.state?.accessCode || searchParams.get('code') || '').trim();
+    if (location.search) {
+      navigate(location.pathname, {
+        replace: true,
+        state: { ...(location.state || {}), accessCode: codeFromUrl },
+      });
+    }
+    if (codeFromUrl && !examData && autoVerifiedCodeRef.current !== codeFromUrl) {
+      autoVerifiedCodeRef.current = codeFromUrl;
       handleVerifyCode(codeFromUrl);
     }
-  }, [searchParams]);
+  }, [searchParams, location.search, location.pathname, location.state, examData, navigate]);
 
   // Show a temporary proctor toast notification
   /**

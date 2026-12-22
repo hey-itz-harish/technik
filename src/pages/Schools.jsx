@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { 
   School, 
   Users, 
@@ -232,14 +232,21 @@ export const getNominationTier = (classStr = '') => {
  */
 export default function Schools() {
   const navigate = useNavigate();
+  const location = useLocation();
 
   // Auth Guard
   useEffect(() => {
     const isAuthenticated = sessionStorage.getItem('technik_school_authenticated') === 'true';
     if (!isAuthenticated) {
-      navigate('/login?role=school', { replace: true });
+      navigate('/login', { replace: true, state: { role: 'school' } });
     }
   }, [navigate]);
+
+  useEffect(() => {
+    if (location.search || (typeof window !== 'undefined' && window.location.hash.includes('?'))) {
+      navigate(location.pathname, { replace: true, state: location.state });
+    }
+  }, [location.search, location.pathname, location.state, navigate]);
 
   /**
    * ============================================================================
@@ -267,14 +274,15 @@ export default function Schools() {
     sessionStorage.removeItem('technik_school_id');
     sessionStorage.removeItem('technik_school_details');
     sessionStorage.removeItem('technik_access_token');
-    navigate('/login?role=school', { replace: true });
+    sessionStorage.removeItem('technik_school_active_tab');
+    navigate('/login', { replace: true, state: { role: 'school' } });
   };
 
   // Active Tab: 'roster' (All Students) | 'pride-nominated-list' | 'nominate-pride' | 'olympiad-reg' | 'academic-assessment'
   const [academicInitialMode] = useState(() => {
     try {
-      const searchStr = window.location.search || window.location.hash.split('?')[1] || '';
-      const tabParam = new URLSearchParams(searchStr).get('tab');
+      const searchStr = location.search || window.location.hash.split('?')[1] || '';
+      const tabParam = location.state?.tab || new URLSearchParams(searchStr).get('tab');
       if (tabParam === 'study-materials' || tabParam === 'lms') {
         return 'lms';
       }
@@ -301,9 +309,9 @@ export default function Schools() {
         const cachedObj = JSON.parse(cachedRaw);
         return !cachedObj?.olympiadAccess && cachedObj?.prideAwardAccess ? 'pride-nominated-list' : 'olympiad-reg';
       }
-      const searchStr = window.location.search || window.location.hash.split('?')[1] || '';
+      const searchStr = location.search || window.location.hash.split('?')[1] || '';
       const params = new URLSearchParams(searchStr);
-      const tabParam = params.get('tab');
+      const tabParam = location.state?.tab || params.get('tab');
       if (
         tabParam === 'academic' ||
         tabParam === 'academic-assessment' ||
@@ -320,11 +328,25 @@ export default function Schools() {
       if (tabParam === 'roster' || tabParam === 'students' || tabParam === 'all-students') {
         return 'roster';
       }
+      const savedTab = sessionStorage.getItem('technik_school_active_tab');
+      if (savedTab) {
+        return savedTab;
+      }
     } catch {
       // fallback
     }
     return 'dashboard';
-  }); 
+  });
+
+  useEffect(() => {
+    try {
+      if (activeTab) {
+        sessionStorage.setItem('technik_school_active_tab', activeTab);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [activeTab]); 
 
   const [coordinatorsCount, setCoordinatorsCount] = useState(0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);

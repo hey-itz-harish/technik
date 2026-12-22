@@ -471,7 +471,7 @@ export default function Home() {
 
               {/* Footer Zone (Full Width Button) */}
               <div style={styles.cardFooterArea}>
-                <Link to="/register?tab=school" style={styles.btnGreenAction}>
+                <Link to="/register" state={{ level: 'school' }} style={styles.btnGreenAction}>
                   SCHOOL LOGIN &rarr;
                 </Link>
               </div>
@@ -513,7 +513,7 @@ export default function Home() {
 
               {/* Footer Zone (Full Width Button) */}
               <div style={styles.cardFooterArea}>
-                <Link to="/contact?subject=Hosting%20Partner" style={styles.btnOrangeAction}>
+                <Link to="/contact" state={{ subject: 'Hosting Partner' }} style={styles.btnOrangeAction}>
                   BECOME A PARTNER &rarr;
                 </Link>
               </div>

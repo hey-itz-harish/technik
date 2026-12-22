@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { HashRouter as Router, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import TopNav from './components/TopNav';
 import Footer from './components/Footer';
 import CreativeLoader from './components/CreativeLoader';
@@ -66,7 +66,7 @@ function ScrollToTop() {
  * Used In Pages : All application routes (/, /about, /for-schools, /catalog, /skill-compass, /register, /dashboard, /schools, /admin, /technik-portal, /login, /academic-assessment, /olympiad-exam, /awards, /verification, /results, /contact, /faq, /privacy, /terms, /refund-policy, *)
  * Description   : Manages global route transition loading state, enforces fresh-tab Home redirection
  *                 unless entering via direct action routes/tokens, conditionally hides TopNav/Footer
- *                 on portal routes, and declares the full HashRouter route table.
+ *                 on portal routes, and declares the full BrowserRouter route table.
  * Parameters    : registrations (Array), selectedTrack (Object|null), setSelectedTrack (Function), handleRegisterSuccess (Function)
  * Returns       : JSX element wrapping ScrollToTop, CreativeLoader, TopNav, Routes, and Footer
  * Conditions    :
@@ -226,7 +226,7 @@ function AppContent({ registrations, selectedTrack, setSelectedTrack, handleRegi
  * Description   : Initializes top-level registrations and selectedTrack state, hydrates saved
  *                 registrations from localStorage, and renders Router around AppContent.
  * Parameters    : None
- * Returns       : JSX element containing HashRouter and AppContent with state props
+ * Returns       : JSX element containing BrowserRouter and AppContent with state props
  * Conditions    :
  *   - Condition 1: Checks localStorage for 'technik_registrations' on initial mount
  *   - Condition 2: Safely parses stored JSON inside try/catch with silent fallback on parse error

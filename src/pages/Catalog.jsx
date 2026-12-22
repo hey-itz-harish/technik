@@ -739,7 +739,8 @@ export default function Catalog({ onSelectTrack }) {
 
             {/* Right Yellow Partner Card */}
             <Link
-              to="/register?level=school"
+              to="/register"
+              state={{ level: 'school' }}
               style={styles.yellowPartnerCard}
               className="catalog-partner-card olympiad-shimmer-btn"
             >

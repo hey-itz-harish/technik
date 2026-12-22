@@ -47,14 +47,14 @@ export default function ForSchools() {
    * Parameters    : None (uses navigate from react-router-dom useNavigate)
    * Returns       : void - Triggers client-side route transition
    * Conditions    :
-   *   - Condition 1: Navigates unconditionally to '/register?level=school' on button click
+   *   - Condition 1: Navigates cleanly to '/register' with level state ('school') on button click
    *   - Condition 2: Shared across hero CTA and all three opportunity card arrow buttons
    *   - Condition 3: Requires active React Router context for useNavigate
    * Side Effects  : Updates browser history and active route via React Router navigate()
    * ============================================================================
    */
   const handlePartnerAction = () => {
-    navigate('/register?level=school');
+    navigate('/register', { state: { level: 'school' } });
   };
 
   return (

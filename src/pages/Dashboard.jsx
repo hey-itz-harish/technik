@@ -85,8 +85,8 @@ export default function Dashboard({ registrations = [] }) {
    * Conditions    :
    *   - Condition 1: Calls logoutUserApi asynchronously without blocking redirect.
    *   - Condition 2: Removes technik_student_authenticated, technik_student_id, technik_student_details, technik_access_token, and technik_csrf_token.
-   *   - Condition 3: Redirects directly to `/login?role=student` with replace=true.
-   * Side Effects  : Calls POST /api/auth/logout, clears sessionStorage keys, navigates to `/login?role=student`.
+   *   - Condition 3: Redirects directly to `/login` with student role state and replace=true.
+   * Side Effects  : Calls POST /api/auth/logout, clears sessionStorage keys, navigates to `/login`.
    * ============================================================================
    */
   const handleLogout = () => {
@@ -96,7 +96,7 @@ export default function Dashboard({ registrations = [] }) {
     sessionStorage.removeItem('technik_student_details');
     sessionStorage.removeItem('technik_access_token');
     sessionStorage.removeItem('technik_csrf_token');
-    navigate('/login?role=student', { replace: true });
+    navigate('/login', { replace: true, state: { role: 'student' } });
   };
 
   return (

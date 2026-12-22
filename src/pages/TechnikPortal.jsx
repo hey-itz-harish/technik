@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import logoImg from '../assets/logo.png';
 import {
   ShieldCheck,
@@ -99,6 +99,7 @@ import {
  */
 export default function TechnikPortal() {
   const navigate = useNavigate();
+  const location = useLocation();
   // Authentication State
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     return sessionStorage.getItem('technik_admin_authenticated') === 'true';
@@ -113,37 +114,37 @@ export default function TechnikPortal() {
   const [authError, setAuthError] = useState('');
   const [isSendingOtp, setIsSendingOtp] = useState(false);
 
-  // Active Main Tab synced with HashRouter URL hash query (?section=...)
+  // Active Main Tab managed internally in React state + sessionStorage (never exposed via ?section= in URL)
   const validPortalTabs = ['dashboard', 'pride-nominations', 'olympiad-registrations', 'olympiad-test', 'news-events', 'admin-users', 'study-materials', 'school-access'];
   /**
    * ============================================================================
-   * Function      : getTabFromHash
-   * Module / Part : Inner URL Helper (TechnikPortal)
+   * Function      : getInitialPortalTab
+   * Module / Part : Inner State Helper (TechnikPortal)
    * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
-   * Description   : Parses `window.location.hash` to extract the active portal
-   *                 section from `?section=...`, falling back to the default tab.
-   * Parameters    : None (reads `window.location.hash` and `validPortalTabs`)
+   * Description   : Resolves the initial active portal tab from React Router state,
+   *                 sessionStorage persistence, or a one-time URL ?section= param.
+   * Parameters    : None (reads location.state, location.search, and sessionStorage)
    * Returns       : string (validated tab key from `validPortalTabs`)
    * Conditions    :
-   *   - Condition 1: Checks for query delimiter `?` inside `window.location.hash`
-   *   - Condition 2: Validates extracted `section` against `validPortalTabs`
-   *   - Condition 3: Catches URL parsing errors and defaults to 'dashboard'
-   * Side Effects  : None (pure hash reader)
+   *   - Condition 1: Checks location.state?.section or one-time ?section= param against `validPortalTabs`
+   *   - Condition 2: Falls back to persisted sessionStorage('technik_portal_active_tab')
+   *   - Condition 3: Defaults cleanly to 'dashboard' on fresh session or parse error
+   * Side Effects  : Reads sessionStorage safely inside try/catch
    * ============================================================================
    */
-  const getTabFromHash = () => {
+  const getInitialPortalTab = () => {
     try {
-      const hash = window.location.hash || '';
-      const qIdx = hash.indexOf('?');
-      if (qIdx !== -1) {
-        const params = new URLSearchParams(hash.slice(qIdx + 1));
-        const sec = params.get('section');
-        if (sec && validPortalTabs.includes(sec)) return sec;
-      }
+      const fromState = location.state?.section;
+      if (fromState && validPortalTabs.includes(fromState)) return fromState;
+      const params = new URLSearchParams(location.search || (window.location.hash.split('?')[1] || ''));
+      const sec = params.get('section');
+      if (sec && validPortalTabs.includes(sec)) return sec;
+      const stored = sessionStorage.getItem('technik_portal_active_tab');
+      if (stored && validPortalTabs.includes(stored)) return stored;
     } catch (_) {}
     return 'dashboard';
   };
-  const [activeTab, setActiveTab] = useState(getTabFromHash);
+  const [activeTab, setActiveTab] = useState(getInitialPortalTab);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const adminNavRef = useRef(null);
   const adminGlidePillRef = useRef(null);
@@ -155,53 +156,29 @@ export default function TechnikPortal() {
    * Module / Part : Inner Event Handler (TechnikPortal)
    * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
    * Description   : Switches the active portal module tab, closes any open mobile
-   *                 drawer, and synchronizes the URL hash `?section=` query param.
+   *                 drawer, and persists the active tab in sessionStorage while keeping the browser URL clean.
    * Parameters    : tabKey (string - target tab key in `validPortalTabs`)
    * Returns       : void
    * Conditions    :
    *   - Condition 1: Updates `activeTab` state immediately to `tabKey`
-   *   - Condition 2: Preserves existing hash base path and non-section params
-   *   - Condition 3: Calls `replaceState` only if `nextHash` differs from current
-   * Side Effects  : Updates `activeTab` / `mobileNavOpen` state and mutates browser URL hash
+   *   - Condition 2: Closes mobile navigation drawer (`setMobileNavOpen(false)`)
+   *   - Condition 3: Saves `tabKey` in `sessionStorage` without appending query parameters to the URL
+   * Side Effects  : Updates `activeTab` / `mobileNavOpen` state and `sessionStorage`
    * ============================================================================
    */
   const handleSwitchTab = (tabKey) => {
     setActiveTab(tabKey);
     setMobileNavOpen(false);
     try {
-      const hash = window.location.hash || '#/portal';
-      const basePath = hash.split('?')[0] || '#/portal';
-      const qIdx = hash.indexOf('?');
-      const params = new URLSearchParams(qIdx !== -1 ? hash.slice(qIdx + 1) : '');
-      params.set('section', tabKey);
-      const nextHash = `${basePath}?${params.toString()}`;
-      if (window.location.hash !== nextHash) {
-        window.history.replaceState(null, '', nextHash);
-      }
+      sessionStorage.setItem('technik_portal_active_tab', tabKey);
     } catch (_) {}
   };
 
   useEffect(() => {
-    /**
-     * ==========================================================================
-     * Function      : syncFromHash
-     * Module / Part : Inner Event Listener (TechnikPortal)
-     * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
-     * Description   : Synchronizes `activeTab` state whenever the browser fires
-     *                 a `hashchange` event so back/forward navigation stays aligned.
-     * Parameters    : None
-     * Returns       : void
-     * Conditions    :
-     *   - Condition 1: Registered on `window` `hashchange` event
-     *   - Condition 2: Delegates tab resolution to `getTabFromHash()`
-     *   - Condition 3: Removed on component unmount via effect cleanup
-     * Side Effects  : Updates `activeTab` state
-     * ==========================================================================
-     */
-    const syncFromHash = () => setActiveTab(getTabFromHash());
-    window.addEventListener('hashchange', syncFromHash);
-    return () => window.removeEventListener('hashchange', syncFromHash);
-  }, []);
+    if (location.search || (typeof window !== 'undefined' && window.location.hash.includes('?'))) {
+      navigate(location.pathname, { replace: true, state: location.state });
+    }
+  }, [location.search, location.pathname, location.state, navigate]);
 
   /**
    * ==========================================================================
@@ -635,12 +612,13 @@ export default function TechnikPortal() {
     sessionStorage.removeItem('technik_admin_authenticated');
     sessionStorage.removeItem('technik_admin_access_token');
     sessionStorage.removeItem('technik_csrf_token');
+    sessionStorage.removeItem('technik_portal_active_tab');
     setIsAuthenticated(false);
     setAuthStep('credentials');
     setLoginEmail('');
     setLoginPassword('');
     setOtpValue('');
-    navigate('/login?role=technik', { replace: true });
+    navigate('/login', { replace: true, state: { role: 'technik' } });
   };
 
   // Submit "+ Add User" Form (Enforces Unique Username / Email!)

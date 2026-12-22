@@ -70,8 +70,16 @@ export default function ActivationPending() {
     return null;
   };
 
-  const token = getParam('token');
-  const type = getParam('type') || 'school';
+  const [{ token, type }] = useState(() => ({
+    token: getParam('token'),
+    type: getParam('type') || 'school',
+  }));
+
+  useEffect(() => {
+    if (location.search || (typeof window !== 'undefined' && window.location.hash.includes('?'))) {
+      navigate(location.pathname, { replace: true, state: location.state });
+    }
+  }, [location.search, location.pathname, location.state, navigate]);
 
   const initialEmail = location.state?.email || (typeof window !== 'undefined' ? localStorage.getItem('technik_pending_activation_email') : '') || '';
   const initialSchoolName = location.state?.schoolName || (typeof window !== 'undefined' ? localStorage.getItem('technik_pending_school_name') : '') || '';

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { registerSchoolApi, registerStudentApi, verifySchoolCodeApi } from '../services/api';
 import SearchableSelect from '../components/SearchableSelect';
@@ -210,12 +210,22 @@ export default function Register({ onRegisterSuccess, clearSelectedTrack }) {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Read URL query parameter (?type=student | school or ?level=student | school)
+  // Read navigation state first (clean URLs), with one-time query param fallback stripped immediately
   const queryParams = new URLSearchParams(location.search);
-  const initialCategory = (queryParams.get('type') || queryParams.get('level') || queryParams.get('role') || '').toLowerCase() === 'student'
-    ? 'student' 
-    : 'school';
+  const resolvedLevel = String(
+    location.state?.level || location.state?.type || location.state?.role || queryParams.get('type') || queryParams.get('level') || queryParams.get('role') || ''
+  ).toLowerCase();
+  const initialCategory = resolvedLevel === 'student' ? 'student' : 'school';
   const [activeCategory, setActiveCategory] = useState(initialCategory);
+
+  useEffect(() => {
+    if (location.search) {
+      navigate(location.pathname, {
+        replace: true,
+        state: { ...(location.state || {}), level: initialCategory },
+      });
+    }
+  }, [location.search, location.pathname, location.state, navigate, initialCategory]);
 
   // ==========================================
   // STUDENT REGISTRATION FORM STATE
@@ -2465,7 +2475,7 @@ export default function Register({ onRegisterSuccess, clearSelectedTrack }) {
                   type="button"
                   onClick={() => {
                     setShowStudentModal(false);
-                    navigate('/login?role=student');
+                    navigate('/login', { state: { role: 'student', registered: true } });
                   }}
                   style={{
                     ...styles.modalActionBtn,

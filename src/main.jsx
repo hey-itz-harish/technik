@@ -5,39 +5,26 @@ import App from './App.jsx'
 
 /**
  * ============================================================================
- * Function      : normalizeUrlForHashRouter
- * Module / Part : HashRouter URL Normalizer IIFE (main.jsx)
- * Used In Pages : Application bootstrap before React mounts (all direct external entry URLs)
- * Description   : Converts direct server pathnames and query strings (such as /activation-pending?token=...)
- *                 into HashRouter-compatible hash URLs (#/activation-pending?token=...) on startup.
+ * Function      : normalizeUrlForCleanRouting
+ * Module / Part : Clean URL Bootstrap Normalizer IIFE (main.jsx)
+ * Used In Pages : Application bootstrap before React mounts (all entry URLs)
+ * Description   : Normalizes legacy hash URLs (such as /#/schools or /#/activation-pending?token=...)
+ *                 into clean BrowserRouter pathnames before React mounts.
  * Parameters    : None (reads window.location.pathname, search, and hash)
  * Returns       : void (exits early in non-browser environments or replaces browser history URL)
  * Conditions    :
  *   - Condition 1: Returns early if typeof window === 'undefined' (SSR/non-DOM guard)
- *   - Condition 2: Triggers when pathname is non-root/non-index.html or search exists outside hash
- *   - Condition 3: Updates history only when computed targetHash differs from existing window.location.hash
+ *   - Condition 2: Triggers when window.location.hash starts with '#/' so legacy bookmarked or emailed hash links resolve under BrowserRouter
+ *   - Condition 3: Replaces browser URL via history.replaceState without reloading the page
  * Side Effects  : Mutates browser URL bar state via window.history.replaceState without reloading
  * ============================================================================
  */
-(function normalizeUrlForHashRouter() {
+(function normalizeUrlForCleanRouting() {
   if (typeof window === 'undefined') return;
-  const pathname = window.location.pathname;
-  const search = window.location.search;
-  const hash = window.location.hash;
-
-  if ((pathname && pathname !== '/' && pathname !== '/index.html') || (search && !hash.includes('?'))) {
-    const cleanPath = pathname.replace(/^\//, '');
-    let targetHash = hash;
-    
-    if (cleanPath && (!hash || hash === '#' || hash === '#/')) {
-      targetHash = '#/' + cleanPath + search;
-    } else if (search && !hash.includes('?')) {
-      targetHash = (hash || '#/') + search;
-    }
-
-    if (targetHash && targetHash !== hash) {
-      window.history.replaceState(null, '', window.location.origin + '/' + targetHash);
-    }
+  const hash = window.location.hash || '';
+  if (hash.startsWith('#/')) {
+    const cleanTarget = hash.slice(1);
+    window.history.replaceState(null, '', window.location.origin + cleanTarget);
   }
 })();
 

@@ -53,10 +53,10 @@ export default function Login({ defaultCategory }) {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Read URL query parameters (?role=school | student | technik or ?registered=true)
+  // Read navigation state first (clean URLs without ?role=...), with one-time query param fallback stripped immediately
   const queryParams = new URLSearchParams(location.search);
-  const roleParam = queryParams.get('role') || queryParams.get('portal') || queryParams.get('type') || defaultCategory;
-  const isJustRegistered = queryParams.get('registered') === 'true';
+  const roleParam = location.state?.role || queryParams.get('role') || queryParams.get('portal') || queryParams.get('type') || defaultCategory;
+  const isJustRegistered = Boolean(location.state?.registered) || queryParams.get('registered') === 'true';
 
   const initialEmail = location.state?.email || '';
   const initialRegId = location.state?.id || '';
@@ -69,6 +69,20 @@ export default function Login({ defaultCategory }) {
     if (location.pathname.includes('admin') || location.pathname.includes('technik')) return 'technik';
     return 'school';
   });
+
+  // Strip any legacy query parameters from browser URL bar cleanly on entry
+  useEffect(() => {
+    if (location.search) {
+      navigate(location.pathname, {
+        replace: true,
+        state: {
+          ...(location.state || {}),
+          role: roleParam,
+          registered: isJustRegistered,
+        },
+      });
+    }
+  }, [location.search, location.pathname, location.state, navigate, roleParam, isJustRegistered]);
 
   // Step: 'credentials' | 'otp'
   const [authStep, setAuthStep] = useState('credentials');
@@ -1156,7 +1170,7 @@ export default function Login({ defaultCategory }) {
             {activeCategory === 'school' && (
               <p style={styles.footerText}>
                 Don't have a registered school account yet?{' '}
-                <Link to="/register?level=school" style={{ ...styles.registerLink, color: cat.accentColor }}>
+                <Link to="/register" state={{ level: 'school' }} style={{ ...styles.registerLink, color: cat.accentColor }}>
                   Register Your School Here &rarr;
                 </Link>
               </p>
