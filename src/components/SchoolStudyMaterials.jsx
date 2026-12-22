@@ -114,14 +114,25 @@ export default function SchoolStudyMaterials({ schoolProfile }) {
     .join(' • ') || 'Authorized School';
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', color: '#e2e8f0' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', color: '#0f172a', colorScheme: 'light' }}>
+      <style>{`
+        .lms-material-card {
+          transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+        }
+        .lms-material-card:hover {
+          transform: translateY(-4px);
+          border-color: #6366f1 !important;
+          box-shadow: 0 20px 36px -14px rgba(79, 70, 229, 0.22) !important;
+        }
+      `}</style>
       {/* Banner Header */}
       <div
         style={{
-          background: 'rgba(10, 25, 47, 0.85)',
-          border: '1px solid rgba(56, 189, 248, 0.25)',
-          borderRadius: '16px',
-          padding: '22px',
+          background: 'linear-gradient(135deg, #ffffff 0%, #fff1f2 45%, #eef2ff 100%)',
+          border: '1px solid #fecdd3',
+          borderRadius: '18px',
+          padding: '22px 24px',
+          boxShadow: '0 12px 30px -12px rgba(225, 29, 72, 0.14)',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
@@ -129,16 +140,18 @@ export default function SchoolStudyMaterials({ schoolProfile }) {
           gap: '14px'
         }}
       >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-            <BookOpen size={20} color="#38bdf8" />
-            <h2 style={{ margin: 0, fontSize: '1.3rem', color: '#f8fafc' }}>
-              Technik Study Materials Library (Class & Subject Wise)
-            </h2>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{ width: 44, height: 44, borderRadius: '12px', background: 'linear-gradient(135deg, #e11d48 0%, #6366f1 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: '0 8px 18px -4px rgba(225, 29, 72, 0.35)' }}>
+            <BookOpen size={20} color="#ffffff" />
           </div>
-          <p style={{ margin: 0, fontSize: '0.88rem', color: '#94a3b8' }}>
-            Read-only curriculum PDFs published by Technik Admins. Opened inside a protected, <strong style={{ color: '#fda4af' }}>TECHNIK</strong>-watermarked canvas viewer.
-          </p>
+          <div>
+            <h2 style={{ margin: 0, fontSize: '1.22rem', fontWeight: 800, color: '#0f172a', letterSpacing: '-0.01em' }}>
+              LMS Study Materials Library (Class &amp; Subject Wise)
+            </h2>
+            <p style={{ margin: '3px 0 0', fontSize: '0.84rem', color: '#475569' }}>
+              Read-only curriculum PDFs published by Technik Admins inside a <strong style={{ color: '#be123c' }}>TECHNIK</strong>-watermarked canvas viewer.
+            </p>
+          </div>
         </div>
 
         <button
@@ -148,13 +161,14 @@ export default function SchoolStudyMaterials({ schoolProfile }) {
             display: 'inline-flex',
             alignItems: 'center',
             gap: '6px',
-            padding: '9px 15px',
+            padding: '9px 16px',
             borderRadius: '10px',
-            border: '1px solid rgba(148,163,184,0.35)',
-            background: 'rgba(15,23,42,0.8)',
-            color: '#f8fafc',
+            border: '1px solid #cbd5e1',
+            background: '#ffffff',
+            color: '#0f172a',
+            fontWeight: 700,
             cursor: 'pointer',
-            fontSize: '0.85rem'
+            fontSize: '0.84rem'
           }}
         >
           <RefreshCw size={15} /> Refresh Library
@@ -165,16 +179,17 @@ export default function SchoolStudyMaterials({ schoolProfile }) {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-          gap: '12px',
-          background: 'rgba(10, 25, 47, 0.75)',
-          border: '1px solid rgba(148, 163, 184, 0.18)',
-          borderRadius: '14px',
-          padding: '16px'
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
+          gap: '14px',
+          background: '#ffffff',
+          border: '1px solid #e2e8f0',
+          borderRadius: '16px',
+          padding: '16px 18px',
+          boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)'
         }}
       >
         <div>
-          <label style={{ display: 'block', fontSize: '0.78rem', color: '#94a3b8', marginBottom: '6px' }}>Class</label>
+          <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>Class</label>
           <select value={selectedClass} onChange={(e) => setSelectedClass(e.target.value)} style={selectStyle}>
             <option value="All">All Classes</option>
             {classes.map((c) => (
@@ -184,7 +199,7 @@ export default function SchoolStudyMaterials({ schoolProfile }) {
         </div>
 
         <div>
-          <label style={{ display: 'block', fontSize: '0.78rem', color: '#94a3b8', marginBottom: '6px' }}>Subject</label>
+          <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>Subject</label>
           <select value={selectedSubject} onChange={(e) => setSelectedSubject(e.target.value)} style={selectStyle}>
             <option value="All">All Subjects</option>
             {subjects.map((s) => (
@@ -194,9 +209,9 @@ export default function SchoolStudyMaterials({ schoolProfile }) {
         </div>
 
         <div>
-          <label style={{ display: 'block', fontSize: '0.78rem', color: '#94a3b8', marginBottom: '6px' }}>Search Topic / Title</label>
+          <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>Search Topic / Title</label>
           <div style={{ position: 'relative' }}>
-            <Search size={15} color="#94a3b8" style={{ position: 'absolute', left: 10, top: 11 }} />
+            <Search size={15} color="#64748b" style={{ position: 'absolute', left: 10, top: 11 }} />
             <input
               type="text"
               value={searchQuery}
@@ -209,53 +224,56 @@ export default function SchoolStudyMaterials({ schoolProfile }) {
       </div>
 
       {error && (
-        <div style={{ padding: '12px 16px', borderRadius: '10px', background: 'rgba(239,68,68,0.16)', border: '1px solid #ef4444', color: '#fecaca' }}>
+        <div style={{ padding: '12px 16px', borderRadius: '10px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontWeight: 600 }}>
           {error}
         </div>
       )}
 
       {loading ? (
-        <div style={{ padding: '48px', textAlign: 'center', color: '#94a3b8' }}>
-          <Loader2 size={28} className="animate-spin" style={{ margin: '0 auto 10px' }} />
-          Loading class & subject materials...
+        <div style={{ padding: '48px', textAlign: 'center', background: '#ffffff', borderRadius: '16px', border: '1px solid #e2e8f0', color: '#64748b' }}>
+          <Loader2 size={28} className="animate-spin" style={{ margin: '0 auto 10px', color: '#4f46e5' }} />
+          Loading class &amp; subject materials...
         </div>
       ) : materials.length === 0 ? (
-        <div style={{ padding: '48px', textAlign: 'center', background: 'rgba(10, 25, 47, 0.7)', borderRadius: '14px', color: '#94a3b8' }}>
+        <div style={{ padding: '48px', textAlign: 'center', background: '#ffffff', borderRadius: '16px', border: '1px dashed #cbd5e1', color: '#64748b' }}>
           No published study materials found for the selected class/subject filter.
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '16px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 270px), 1fr))', gap: '16px' }}>
           {materials.map((mat) => (
             <div
               key={mat.id}
+              className="lms-material-card"
               style={{
-                background: 'rgba(15, 23, 42, 0.85)',
-                border: '1px solid rgba(56, 189, 248, 0.22)',
-                borderRadius: '14px',
-                padding: '18px',
+                background: 'linear-gradient(155deg, #ffffff 0%, #f8fafc 100%)',
+                border: '1px solid #e2e8f0',
+                borderTop: '4px solid #6366f1',
+                borderRadius: '16px',
+                padding: '20px',
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
-                gap: '12px'
+                gap: '14px',
+                boxShadow: '0 10px 26px -12px rgba(15, 23, 42, 0.1)'
               }}
             >
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                    <span style={{ padding: '3px 9px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 700, background: 'rgba(14,165,233,0.18)', color: '#38bdf8' }}>
+                    <span style={{ padding: '3px 9px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 700, background: '#e0f2fe', color: '#0369a1' }}>
                       {mat.class_name} • {mat.subject_name}
                     </span>
-                    <span style={{ padding: '3px 8px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 700, background: 'rgba(99,102,241,0.22)', color: '#c7d2fe' }}>
+                    <span style={{ padding: '3px 8px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 700, background: '#eef2ff', color: '#4338ca' }}>
                       {mat.version || 'v1.0'}
                     </span>
                   </div>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: '#fda4af' }}>
-                    <Lock size={12} /> Read-Only
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', fontWeight: 700, color: '#be123c', background: '#ffe4e6', padding: '2px 8px', borderRadius: '999px' }}>
+                    <Lock size={11} /> Read-Only
                   </span>
                 </div>
-                <h3 style={{ margin: '0 0 6px', fontSize: '1.05rem', color: '#f8fafc' }}>{mat.title}</h3>
+                <h3 style={{ margin: '0 0 6px', fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>{mat.title}</h3>
                 {mat.description && (
-                  <p style={{ margin: '0 0 10px', fontSize: '0.84rem', color: '#94a3b8', lineHeight: 1.45 }}>
+                  <p style={{ margin: '0 0 10px', fontSize: '0.84rem', color: '#475569', lineHeight: 1.45 }}>
                     {mat.description}
                   </p>
                 )}
@@ -287,9 +305,10 @@ export default function SchoolStudyMaterials({ schoolProfile }) {
                     border: 'none',
                     background: 'linear-gradient(135deg, #be123c, #e11d48)',
                     color: '#ffffff',
-                    fontWeight: 600,
+                    fontWeight: 700,
                     fontSize: '0.86rem',
-                    cursor: 'pointer'
+                    cursor: 'pointer',
+                    boxShadow: '0 8px 18px -4px rgba(225, 29, 72, 0.35)'
                   }}
                 >
                   <Eye size={16} /> Read Watermarked PDF
@@ -338,10 +357,11 @@ export default function SchoolStudyMaterials({ schoolProfile }) {
 
 const selectStyle = {
   width: '100%',
-  padding: '9px 12px',
-  borderRadius: '8px',
-  border: '1px solid rgba(148, 163, 184, 0.3)',
-  background: 'rgba(15, 23, 42, 0.9)',
-  color: '#f8fafc',
+  padding: '10px 13px',
+  borderRadius: '10px',
+  border: '1px solid #cbd5e1',
+  background: '#f8fafc',
+  color: '#0f172a',
+  colorScheme: 'light',
   fontSize: '0.86rem'
 };

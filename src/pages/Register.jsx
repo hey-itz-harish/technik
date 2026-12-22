@@ -176,7 +176,7 @@ const FIELD_CONFIG = {
   password: { label: 'Account Password', id: 'input-password' },
   confirmPassword: { label: 'Confirm Password', id: 'input-confirm-password' },
   coordName: { label: 'Coordinator Name', id: 'input-coord-name' },
-  coordDesignation: { label: 'Coordinator Designation', id: 'input-coord-designation' },
+  coordDesignation: { label: 'Portal Role', id: 'input-coord-designation' },
   coordMobile: { label: 'Coordinator Mobile', id: 'input-coord-mobile' },
   coordEmail: { label: 'Coordinator Email', id: 'input-coord-email' },
   declaration: { label: 'School Declaration', id: 'declaration-chk' }
@@ -535,7 +535,7 @@ export default function Register({ onRegisterSuccess, clearSelectedTrack }) {
 
   const [coordinatorDetails, setCoordinatorDetails] = useState({
     name: '',
-    designation: '',
+    designation: 'School Admin',
     mobile: '',
     email: ''
   });
@@ -1316,8 +1316,8 @@ export default function Register({ onRegisterSuccess, clearSelectedTrack }) {
                     <User size={22} color="#0284c7" />
                   </div>
                   <div>
-                    <h2 style={styles.cardTitle}>Coordinator Details</h2>
-                    <p style={styles.cardSub}>Provide the details of the person coordinating this nomination</p>
+                    <h2 style={styles.cardTitle}>Coordinator Details (School Portal Admin)</h2>
+                    <p style={styles.cardSub}>Registered coordinator is assigned Admin access for this school portal alone and can add Technik Coordinators or Teachers later</p>
                   </div>
                 </div>
 
@@ -1342,22 +1342,24 @@ export default function Register({ onRegisterSuccess, clearSelectedTrack }) {
                   </div>
 
                   <div style={styles.fieldGroup}>
-                    <label style={styles.label}>Designation <span style={styles.req}>*</span></label>
+                    <label style={styles.label}>Portal Role (Fixed for School Registration)</label>
                     <input
                       id="input-coord-designation"
                       type="text"
+                      readOnly
+                      value={coordinatorDetails.designation || 'School Admin'}
                       style={{
                         ...styles.input,
-                        ...(fieldErrors.coordDesignation ? styles.inputError : {})
-                      }}
-                      placeholder="Enter designation (e.g. Science HOD, STEM Coordinator)"
-                      value={coordinatorDetails.designation}
-                      onChange={(e) => {
-                        setCoordinatorDetails({ ...coordinatorDetails, designation: e.target.value });
-                        clearFieldError('coordDesignation');
+                        backgroundColor: '#eff6ff',
+                        borderColor: '#93c5fd',
+                        color: '#1e3a8a',
+                        fontWeight: 700,
+                        cursor: 'not-allowed'
                       }}
                     />
-                    {fieldErrors.coordDesignation && <span style={styles.fieldError}>{fieldErrors.coordDesignation}</span>}
+                    <span style={{ fontSize: '0.75rem', color: '#0369a1', fontWeight: 600 }}>
+                      Admin for this school&apos;s portal only (can add Technik Coordinators &amp; Teachers)
+                    </span>
                   </div>
 
                   <div style={styles.fieldGroup}>

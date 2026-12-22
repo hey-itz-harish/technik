@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { 
   School, 
@@ -26,11 +26,19 @@ import {
   Compass,
   FileText,
   ExternalLink,
-  GraduationCap
+  GraduationCap,
+  Lock,
+  Menu,
+  X,
+  Bell,
+  LayoutDashboard,
+  Smartphone
 } from 'lucide-react';
+import logoImg from '../assets/logo.png';
 import SkillCompassModal from '../components/SkillCompassModal';
 import AcademicAssessmentEvaluation from '../components/AcademicAssessmentEvaluation';
-import SchoolStudyMaterials from '../components/SchoolStudyMaterials';
+import ManageCoordinators from '../components/ManageCoordinators';
+import SchoolDashboard from '../components/SchoolDashboard';
 import StudentManager from '../components/StudentManager';
 import SearchableSelect from '../components/SearchableSelect';
 import {
@@ -43,7 +51,11 @@ import {
   uploadNominationDocumentApi,
   registerOlympiadStudentsApi,
   getPublicOlympiadTestsApi,
-  getSchoolCertificatesApi
+  getSchoolCertificatesApi,
+  requestSelfMfaSetupTokenApi,
+  getMfaSetupQrSrc,
+  verifyMfaSetupApi,
+  logoutUserApi
 } from '../services/api';
 
 // Helper to determine if class is junior or senior
@@ -225,7 +237,7 @@ export default function Schools() {
   useEffect(() => {
     const isAuthenticated = sessionStorage.getItem('technik_school_authenticated') === 'true';
     if (!isAuthenticated) {
-      navigate('/login');
+      navigate('/login?role=school', { replace: true });
     }
   }, [navigate]);
 
@@ -235,43 +247,100 @@ export default function Schools() {
    * Module / Part : Session Logout Handler (Schools.jsx)
    * Used In Pages : `/schools` (Schools.jsx)
    * Description   : Signs the school coordinator out of the School Portal by
-   *                 clearing all school authentication and profile session keys
-   *                 and redirecting back to the login route.
+   *                 clearing all school authentication and profile session keys,
+   *                 invalidating backend cookies, and redirecting to the login page.
    * Parameters    : None (uses `navigate` from `useNavigate`).
    * Returns       : (void) Clears session state and initiates navigation.
    * Conditions    :
-   *   - Condition 1: Triggered when clicking the "Sign Out Portal" button.
-   *   - Condition 2: Unconditionally removes auth flags, CSRF token, access
-   *                  token, school ID, and cached school details before redirect.
-   *   - Condition 3: Navigates directly to `/login` after clearing session keys.
-   * Side Effects  : Mutates `sessionStorage` (removes 6 technik_* keys) and
-   *                 triggers route navigation to `/login`.
+   *   - Condition 1: Triggered when clicking any "Sign Out" button in School Portal.
+   *   - Condition 2: Invokes logoutUserApi asynchronously and removes all school/token keys from sessionStorage.
+   *   - Condition 3: Navigates directly to `/login?role=school` with replace=true.
+   * Side Effects  : Calls POST /api/auth/logout, clears sessionStorage keys, and navigates to /login.
    * ============================================================================
    */
   const handleLogout = () => {
+    const activeEmail = schoolProfile?.activeUserEmail || schoolProfile?.email || '';
+    logoutUserApi(activeEmail).catch(() => {});
     sessionStorage.removeItem('technik_school_authenticated');
     sessionStorage.removeItem('technik_school_auth_pending');
     sessionStorage.removeItem('technik_csrf_token');
     sessionStorage.removeItem('technik_school_id');
     sessionStorage.removeItem('technik_school_details');
     sessionStorage.removeItem('technik_access_token');
-    navigate('/login');
+    navigate('/login?role=school', { replace: true });
   };
 
   // Active Tab: 'roster' (All Students) | 'pride-nominated-list' | 'nominate-pride' | 'olympiad-reg' | 'academic-assessment'
-  const [activeTab, setActiveTab] = useState(() => {
+  const [academicInitialMode] = useState(() => {
     try {
       const searchStr = window.location.search || window.location.hash.split('?')[1] || '';
-      const params = new URLSearchParams(searchStr);
-      const tabParam = params.get('tab');
-      if (tabParam === 'academic-assessment' || tabParam === 'assessment' || tabParam === 'evaluation') {
-        return 'academic-assessment';
+      const tabParam = new URLSearchParams(searchStr).get('tab');
+      if (tabParam === 'study-materials' || tabParam === 'lms') {
+        return 'lms';
+      }
+      if (tabParam === 'legacy-v1' || tabParam === 'v1') {
+        return 'v1';
+      }
+      if (tabParam === 'academic-intel' || tabParam === 'intel' || tabParam === 'v2') {
+        return 'v2';
       }
     } catch {
       // fallback
     }
-    return 'roster';
+    return 'lms';
+  });
+
+  const [activeTab, setActiveTab] = useState(() => {
+    try {
+      const cachedRaw = sessionStorage.getItem('technik_school_details');
+      const cachedRole = cachedRaw ? String(JSON.parse(cachedRaw)?.schoolRole || 'SCHOOL_ADMIN').toUpperCase() : 'SCHOOL_ADMIN';
+      if (cachedRole === 'TEACHER') {
+        return 'academic-assessment';
+      }
+      if (cachedRole === 'TECHNIK_COORDINATOR') {
+        const cachedObj = JSON.parse(cachedRaw);
+        return !cachedObj?.olympiadAccess && cachedObj?.prideAwardAccess ? 'pride-nominated-list' : 'olympiad-reg';
+      }
+      const searchStr = window.location.search || window.location.hash.split('?')[1] || '';
+      const params = new URLSearchParams(searchStr);
+      const tabParam = params.get('tab');
+      if (
+        tabParam === 'academic' ||
+        tabParam === 'academic-assessment' ||
+        tabParam === 'assessment' ||
+        tabParam === 'evaluation' ||
+        tabParam === 'study-materials' ||
+        tabParam === 'lms'
+      ) {
+        return 'academic-assessment';
+      }
+      if (tabParam === 'coordinators' || tabParam === 'manage-coordinators') {
+        return 'coordinators';
+      }
+      if (tabParam === 'roster' || tabParam === 'students' || tabParam === 'all-students') {
+        return 'roster';
+      }
+    } catch {
+      // fallback
+    }
+    return 'dashboard';
   }); 
+
+  const [coordinatorsCount, setCoordinatorsCount] = useState(0);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  // Self-service Authenticator App enrollment modal (for School Admins & Coordinators)
+  const [authSetupModalOpen, setAuthSetupModalOpen] = useState(false);
+  const [authSetupState, setAuthSetupState] = useState({
+    loading: false,
+    email: '',
+    actToken: '',
+    msAuthEnabled: false,
+    code: '',
+    verifying: false,
+    error: '',
+    success: ''
+  });
 
   // Form Mode & Filter States
   const [formType, setFormType] = useState('olympiad'); // 'olympiad' | 'pride'
@@ -307,7 +376,11 @@ export default function Schools() {
       coordinatorName: '',
       coordinatorDesignation: '',
       coordinatorMobile: '',
-      coordinatorEmail: ''
+      coordinatorEmail: '',
+      schoolRole: 'SCHOOL_ADMIN',
+      activeUserEmail: '',
+      olympiadAccess: false,
+      prideAwardAccess: false
     };
   });
 
@@ -454,7 +527,12 @@ export default function Schools() {
             coordinatorName: data.coordinatorName || '',
             coordinatorDesignation: data.coordinatorDesignation || 'STEM & Olympiad Coordinator',
             coordinatorMobile: data.coordinatorMobile || '',
-            coordinatorEmail: data.coordinatorEmail || data.email || ''
+            coordinatorEmail: data.coordinatorEmail || data.email || '',
+            schoolRole: (data.schoolRole || 'SCHOOL_ADMIN').toUpperCase(),
+            activeUserEmail: data.activeUserEmail || data.email || '',
+            activeUserName: data.activeUserName || data.coordinatorName || data.schoolName || '',
+            olympiadAccess: Boolean(data.olympiadAccess),
+            prideAwardAccess: Boolean(data.prideAwardAccess)
           };
 
           setSchoolProfile(loadedProfile);
@@ -541,7 +619,8 @@ export default function Schools() {
             date: formattedDate,
             status: 'Registered & Verified',
             year: st.academicYear || d.getFullYear(),
-            academicYear: st.academicYear || ''
+            academicYear: st.academicYear || '',
+            createdYear: d.getFullYear()
           };
         });
         setSubmittedRoster(mapped);
@@ -985,21 +1064,465 @@ export default function Schools() {
     return matchesName && matchesYear;
   });
 
+  /**
+   * ============================================================================
+   * Function      : renderAccessLockedCard
+   * Module / Part : Gated Module Prompt Helper (Schools.jsx)
+   * Used In Pages : /schools (Schools.jsx -> Pride Award & Olympiad tabs)
+   * Description   : Renders a vibrant light-themed lock card when a school has
+   *                 not yet been granted access to Olympiad Registration or Pride
+   *                 Award modules by Technik Portal Administration.
+   * Parameters    : title (string), message (string)
+   * Returns       : JSX.Element - Light institutional access-approval notice card
+   * Conditions    :
+   *   - Condition 1: Displayed only when prideAwardAccess or olympiadAccess is false
+   *   - Condition 2: Guides school to default unlocked Academic & Students tabs via button
+   *   - Condition 3: Displays active schoolCode cleanly for support reference
+   * Side Effects  : None (triggers setActiveTab('academic-assessment') on button click)
+   * ============================================================================
+   */
+  const renderAccessLockedCard = (title, message) => (
+    <div
+      style={{
+        background: 'linear-gradient(145deg, #ffffff 0%, #fffbeb 65%, #eef2ff 100%)',
+        border: '1px solid #fde68a',
+        borderRadius: '20px',
+        padding: '2.5rem 2rem',
+        textAlign: 'center',
+        boxShadow: '0 14px 36px -14px rgba(217, 119, 6, 0.2)',
+        maxWidth: '720px',
+        margin: '0 auto'
+      }}
+    >
+      <div
+        style={{
+          width: 60,
+          height: 60,
+          borderRadius: '18px',
+          background: 'linear-gradient(135deg, #f59e0b 0%, #ea580c 100%)',
+          color: '#ffffff',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          marginBottom: '14px',
+          boxShadow: '0 10px 22px -6px rgba(217, 119, 6, 0.45)'
+        }}
+      >
+        <Lock size={28} />
+      </div>
+      <h3 style={{ margin: '0 0 8px', fontSize: '1.35rem', fontWeight: 800, color: '#0f172a' }}>{title}</h3>
+      <p style={{ margin: '0 auto 18px', maxWidth: '540px', fontSize: '0.92rem', color: '#475569', lineHeight: 1.6 }}>
+        {message}
+      </p>
+      <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', flexWrap: 'wrap' }}>
+        <span style={{ padding: '6px 14px', borderRadius: '999px', background: '#fef3c7', color: '#92400e', fontWeight: 700, fontSize: '0.78rem', border: '1px solid #fde68a' }}>
+          School Code: {schoolProfile.schoolCode || 'Pending'}
+        </span>
+        {isSchoolAdminRole && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('academic-assessment')}
+            style={{
+              padding: '7px 16px',
+              borderRadius: '999px',
+              border: 'none',
+              background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+              color: '#ffffff',
+              fontWeight: 700,
+              fontSize: '0.78rem',
+              cursor: 'pointer'
+            }}
+          >
+            Go to Academic Workspace →
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  const schoolRole = (schoolProfile?.schoolRole || 'SCHOOL_ADMIN').toUpperCase();
+  const isSchoolAdminRole = schoolRole === 'SCHOOL_ADMIN';
+  const isTeacherRole = schoolRole === 'TEACHER';
+  const isTechnikCoordinatorRole = schoolRole === 'TECHNIK_COORDINATOR';
+
+  // Enforce role-based portal workspace rules:
+  // - SCHOOL_ADMIN: All school modules
+  // - TEACHER: Academic section alone
+  // - TECHNIK_COORDINATOR: Olympiad & Pride Registration sections alone
+  useEffect(() => {
+    if (isTeacherRole && activeTab !== 'academic-assessment') {
+      setActiveTab('academic-assessment');
+    } else if (
+      isTechnikCoordinatorRole &&
+      !['olympiad-reg', 'pride-nominated-list', 'nominate-pride'].includes(activeTab)
+    ) {
+      if (!schoolProfile.olympiadAccess && schoolProfile.prideAwardAccess) {
+        setActiveTab('pride-nominated-list');
+      } else {
+        setActiveTab('olympiad-reg');
+      }
+    }
+  }, [isTeacherRole, isTechnikCoordinatorRole, activeTab, schoolProfile.olympiadAccess, schoolProfile.prideAwardAccess]);
+
+  const navItems = isTeacherRole
+    ? [{ id: 'academic-assessment', label: 'Academic', icon: GraduationCap }]
+    : isTechnikCoordinatorRole
+      ? [
+          ...(schoolProfile.olympiadAccess
+            ? [{ id: 'olympiad-reg', label: 'Olympiad Registration', icon: BookOpen }]
+            : []),
+          ...(schoolProfile.prideAwardAccess
+            ? [
+                { id: 'pride-nominated-list', label: 'Pride Nominations', badge: prideNominations.length, icon: Trophy },
+                { id: 'nominate-pride', label: '+ Nominate Student', icon: PlusCircle }
+              ]
+            : [])
+        ]
+      : [
+          { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+          { id: 'roster', label: 'All Students', badge: submittedRoster.length, icon: Users },
+          { id: 'academic-assessment', label: 'Academic', icon: GraduationCap },
+          { id: 'coordinators', label: 'Manage Coordinators', badge: coordinatorsCount || (coordinator.name ? 1 : 0), icon: UserCheck },
+          ...(schoolProfile.prideAwardAccess
+            ? [
+                { id: 'pride-nominated-list', label: 'Pride Nominations', badge: prideNominations.length, icon: Trophy },
+                { id: 'nominate-pride', label: '+ Nominate Student', icon: PlusCircle }
+              ]
+            : []),
+          ...(schoolProfile.olympiadAccess
+            ? [{ id: 'olympiad-reg', label: 'Olympiad Registration', icon: BookOpen }]
+            : [])
+        ];
+
+  const activeNavLabel = navItems.find((n) => n.id === activeTab)?.label || (isTechnikCoordinatorRole ? 'Olympiad & Pride Registration' : 'School Portal');
+  const schoolMenuWrapRef = useRef(null);
+  const schoolGlidePillRef = useRef(null);
+  const schoolGlideMountedRef = useRef(false);
+
+  /**
+   * ============================================================================
+   * Effect        : Synchronize Gliding Sidebar Indicator (Schools.jsx)
+   * Description   : Smoothly translates the curved active pill along the left
+   *                 sidebar across unlocked and locked workspace menu items
+   *                 using GPU transforms without triggering extra React renders.
+   * ==========================================================================
+   */
+  useEffect(() => {
+    const updateSchoolGlidePill = () => {
+      const wrapEl = schoolMenuWrapRef.current;
+      const pillEl = schoolGlidePillRef.current;
+      if (!wrapEl || !pillEl) return;
+      const activeBtn = wrapEl.querySelector(`[data-nav-id="${activeTab}"]`);
+      if (!activeBtn) {
+        pillEl.style.opacity = '0';
+        return;
+      }
+      if (!schoolGlideMountedRef.current) {
+        pillEl.style.transition = 'none';
+        pillEl.style.height = `${activeBtn.offsetHeight}px`;
+        pillEl.style.transform = `translate3d(0, ${activeBtn.offsetTop}px, 0)`;
+        pillEl.style.opacity = '1';
+        void pillEl.offsetHeight;
+        pillEl.style.transition = '';
+        schoolGlideMountedRef.current = true;
+      } else {
+        pillEl.style.height = `${activeBtn.offsetHeight}px`;
+        pillEl.style.transform = `translate3d(0, ${activeBtn.offsetTop}px, 0)`;
+        pillEl.style.opacity = '1';
+      }
+    };
+
+    updateSchoolGlidePill();
+    window.addEventListener('resize', updateSchoolGlidePill);
+    return () => window.removeEventListener('resize', updateSchoolGlidePill);
+  }, [activeTab, navItems.length, schoolProfile.olympiadAccess, schoolProfile.prideAwardAccess, mobileNavOpen]);
+
+  /**
+   * ============================================================================
+   * Function      : openAuthenticatorSetupModal
+   * Module / Part : School Portal 2FA / Authenticator Enrollment Modal Handler
+   * Used In Pages : /schools (Schools.jsx top header bar)
+   * Description   : Requests a short-lived MFA setup token for the logged-in School Admin,
+   *                 Teacher, or Technik Coordinator and displays the scannable TOTP QR code.
+   * Parameters    : None
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Opens modal immediately and displays spinner while calling requestSelfMfaSetupTokenApi().
+   *   - Condition 2: Stores returned email, mfaSetupToken, and msAuthEnabled status into authSetupState.
+   *   - Condition 3: Displays actionable API error if token issuance fails.
+   * Side Effects  : Calls POST /api/auth/mfa/self-setup and opens Authenticator enrollment dialog.
+   * ============================================================================
+   */
+  const openAuthenticatorSetupModal = async () => {
+    setAuthSetupModalOpen(true);
+    setAuthSetupState({
+      loading: true,
+      email: schoolProfile.activeUserEmail || schoolProfile.coordinatorEmail || '',
+      actToken: '',
+      msAuthEnabled: false,
+      code: '',
+      verifying: false,
+      error: '',
+      success: ''
+    });
+    try {
+      const res = await requestSelfMfaSetupTokenApi();
+      setAuthSetupState((prev) => ({
+        ...prev,
+        loading: false,
+        email: res?.email || prev.email,
+        actToken: res?.mfaSetupToken || '',
+        msAuthEnabled: Boolean(res?.msAuthEnabled)
+      }));
+    } catch (err) {
+      setAuthSetupState((prev) => ({
+        ...prev,
+        loading: false,
+        error: err.message || 'Unable to start Authenticator App setup.'
+      }));
+    }
+  };
+
+  /**
+   * ============================================================================
+   * Function      : handleVerifyAuthenticatorEnrollment
+   * Module / Part : School Portal 2FA / Authenticator Verification Handler
+   * Used In Pages : /schools (Schools.jsx Authenticator enrollment modal)
+   * Description   : Submits the 6-digit TOTP code generated by the user's Authenticator App
+   *                 to finalize linking Authenticator 2FA to their school/coordinator account.
+   * Parameters    : e (FormEvent)
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Validates 6-digit numeric code before calling verifyMfaSetupApi().
+   *   - Condition 2: Marks msAuthEnabled true and shows confirmation on success.
+   *   - Condition 3: Renders error feedback if code is expired or invalid.
+   * Side Effects  : Calls POST /api/auth/mfa/verify-setup and updates authSetupState.
+   * ============================================================================
+  */
+  const handleVerifyAuthenticatorEnrollment = async (e) => {
+    e.preventDefault();
+    const cleanCode = (authSetupState.code || '').replace(/\D/g, '').slice(0, 6);
+    if (cleanCode.length !== 6) {
+      setAuthSetupState((prev) => ({ ...prev, error: 'Please enter the 6-digit code from your Authenticator App.' }));
+      return;
+    }
+    setAuthSetupState((prev) => ({ ...prev, verifying: true, error: '', success: '' }));
+    try {
+      const res = await verifyMfaSetupApi({
+        email: authSetupState.email,
+        code: cleanCode,
+        actToken: authSetupState.actToken,
+        type: 'school'
+      });
+      setAuthSetupState((prev) => ({
+        ...prev,
+        verifying: false,
+        msAuthEnabled: true,
+        code: '',
+        success: res?.message || 'Authenticator App linked! You can now choose Email OTP or Authenticator App when logging in.'
+      }));
+    } catch (err) {
+      setAuthSetupState((prev) => ({
+        ...prev,
+        verifying: false,
+        error: err.message || 'Verification failed. Ensure device clock is synced and try the latest code.'
+      }));
+    }
+  };
+
+  /**
+   * ============================================================================
+   * Function      : handleSelectNav
+   * Module / Part : Sidebar Navigation Selector (Schools.jsx)
+   * Used In Pages : /schools (Schools.jsx left sidebar drawer & nav items)
+   * Description   : Switches the active portal section, closes any open mobile
+   *                 navigation drawer, and resets/loads tab-specific state such as
+   *                 Pride nominations list or Olympiad/Pride registration form mode.
+   * Parameters    : id (string) - Target tab identifier from navItems
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Updates activeTab to id and closes mobileNavOpen drawer immediately.
+   *   - Condition 2: Triggers fetchPrideNominations() when switching to 'pride-nominated-list'.
+   *   - Condition 3: Synchronizes formType and error state when entering 'nominate-pride' or 'olympiad-reg'.
+   * Side Effects  : Updates activeTab, mobileNavOpen, formType, formSubmitted, submitError, or studentList.
+   * ============================================================================
+   */
+  const handleSelectNav = (id) => {
+    setActiveTab(id);
+    setMobileNavOpen(false);
+    if (id === 'pride-nominated-list') {
+      fetchPrideNominations();
+    } else if (id === 'nominate-pride') {
+      setFormType('pride');
+      setFormSubmitted(false);
+      setSubmitError('');
+      if (studentList.length === 1 && !studentList[0].name) {
+        setStudentList([{
+          ...studentList[0],
+          category: 'Academics',
+          achievementTitle: 'Academics & Scholastic Mastery'
+        }]);
+      }
+    } else if (id === 'olympiad-reg') {
+      setFormType('olympiad');
+      setFormSubmitted(false);
+      setSubmitError('');
+    }
+  };
+
   return (
-    <div style={styles.page}>
-      
-      {/* Dynamic Keyframes and Mobile Responsiveness */}
+    <div style={styles.page} className="school-jobie-shell">
       <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
         @keyframes stepCheckPop {
           0% { transform: scale(0.4) rotate(-20deg); opacity: 0; }
           50% { transform: scale(1.3) rotate(8deg); opacity: 1; }
           75% { transform: scale(0.92) rotate(-3deg); }
           100% { transform: scale(1) rotate(0deg); opacity: 1; }
         }
+        @keyframes schoolFadeUp {
+          from { opacity: 0; transform: translateY(10px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
         .step-check-anim {
           animation: stepCheckPop 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
         }
-        @media (max-width: 768px) {
+        .school-jobie-shell,
+        .school-jobie-shell * {
+          font-family: 'Plus Jakarta Sans', var(--font-sans), system-ui, sans-serif;
+        }
+        .school-sidebar-glide-pill {
+          position: absolute;
+          left: 16px;
+          right: 0;
+          top: 0;
+          height: 46px;
+          border-radius: 30px 0 0 30px;
+          background: #f4f5fa;
+          box-shadow: -6px 8px 22px -10px rgba(15, 23, 42, 0.24);
+          pointer-events: none;
+          opacity: 0;
+          z-index: 1;
+          will-change: transform, height;
+          transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), height 0.24s ease, opacity 0.18s ease;
+        }
+        .school-sidebar-glide-pill::before {
+          content: '';
+          position: absolute;
+          right: 0;
+          top: -22px;
+          width: 22px;
+          height: 22px;
+          background: transparent;
+          border-bottom-right-radius: 22px;
+          box-shadow: 6px 6px 0 6px #f4f5fa;
+          pointer-events: none;
+        }
+        .school-sidebar-glide-pill::after {
+          content: '';
+          position: absolute;
+          right: 0;
+          bottom: -22px;
+          width: 22px;
+          height: 22px;
+          background: transparent;
+          border-top-right-radius: 22px;
+          box-shadow: 6px -6px 0 6px #f4f5fa;
+          pointer-events: none;
+        }
+        .school-sidebar-nav-btn {
+          position: relative;
+          z-index: 2;
+          width: 100%;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          padding: 13px 18px 13px 20px;
+          border: none;
+          background: transparent;
+          color: rgba(255, 255, 255, 0.84);
+          font-weight: 600;
+          font-size: 0.88rem;
+          border-radius: 30px 0 0 30px;
+          cursor: pointer;
+          text-align: left;
+          transition: color 0.28s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.22s ease;
+        }
+        .school-sidebar-nav-btn:hover:not(.school-sidebar-nav-btn-active) {
+          background: rgba(255, 255, 255, 0.11);
+          color: #ffffff;
+          transform: translateX(4px);
+        }
+        .school-sidebar-nav-btn-active {
+          background: transparent !important;
+          color: #0c2d6b !important;
+          font-weight: 800 !important;
+        }
+        @keyframes schoolTabEnter {
+          from {
+            opacity: 0;
+            transform: translate3d(0, 10px, 0);
+          }
+          to {
+            opacity: 1;
+            transform: none;
+          }
+        }
+        .school-tab-panel-enter {
+          animation: schoolTabEnter 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .school-sidebar-glide-pill,
+          .school-sidebar-nav-btn,
+          .school-tab-panel-enter,
+          .school-content-fade {
+            transition: none !important;
+            animation: none !important;
+          }
+        }
+        .school-signout-btn:hover {
+          background: #fee2e2 !important;
+          border-color: #f87171 !important;
+          transform: translateY(-1px);
+        }
+        .school-content-fade {
+          animation: schoolFadeUp 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .school-mobile-menu-btn {
+          display: none !important;
+        }
+        @media (max-width: 980px) {
+          .school-mobile-menu-btn {
+            display: inline-flex !important;
+          }
+          .school-sidebar-aside {
+            position: fixed !important;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            z-index: 9992 !important;
+            transform: translateX(-105%);
+            transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+          }
+          .school-sidebar-aside.open {
+            transform: translateX(0);
+          }
+          .school-main-canvas {
+            margin-left: 0 !important;
+            border-radius: 0 !important;
+          }
+          .school-topbar {
+            padding: 14px 16px !important;
+          }
+          .school-topbar-search {
+            display: none !important;
+          }
+          .school-hero-wrap,
+          .school-body-wrap {
+            padding-left: 14px !important;
+            padding-right: 14px !important;
+          }
           .school-portal-header-box {
             padding: 1.25rem 1rem !important;
           }
@@ -1008,214 +1531,417 @@ export default function Schools() {
             align-items: stretch !important;
             gap: 0.65rem !important;
           }
-          .school-tab-nav {
-            justify-content: flex-start !important;
-            overflow-x: auto !important;
-            padding-bottom: 0.5rem !important;
-            flex-wrap: nowrap !important;
-            -webkit-overflow-scrolling: touch;
+        }
+        @media (max-width: 640px) {
+          .school-topbar {
+            gap: 10px !important;
           }
-          .school-tab-btn {
-            white-space: nowrap !important;
-            flex-shrink: 0 !important;
-            padding: 0.65rem 1rem !important;
-            font-size: 0.82rem !important;
+          .school-topbar-title {
+            font-size: 1.1rem !important;
           }
-          .school-filter-bar {
-            flex-direction: column !important;
-            align-items: stretch !important;
-            gap: 0.75rem !important;
-          }
-          .school-filter-bar > div, .school-filter-bar input, .school-filter-bar select {
-            width: 100% !important;
-          }
-          .school-table-container {
-            overflow-x: auto !important;
-            -webkit-overflow-scrolling: touch;
-          }
-          .stepper-steps-wrapper {
-            overflow-x: auto !important;
-            padding-bottom: 0.5rem !important;
+          .school-topbar-actions {
+            width: 100%;
+            justify-content: flex-start;
+            gap: 8px !important;
           }
         }
       `}</style>
 
-      {/* HERO BANNER & PORTAL NAVIGATION HEADER (IMAGE 1) */}
-      <section style={styles.heroSection}>
-        <div className="container" style={styles.heroContainer}>
-          
-          {/* Top Breadcrumb */}
-          <div style={styles.breadcrumbRow}>
-            <Link to="/" style={styles.breadcrumbLink}>Home</Link>
-            <span style={styles.breadcrumbSep}>&gt;</span>
-            <span style={styles.breadcrumbCurrent}>School Portal Dashboard</span>
+      {/* Mobile Sidebar Backdrop */}
+      {mobileNavOpen && (
+        <div
+          onClick={() => setMobileNavOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.48)',
+            backdropFilter: 'blur(3px)',
+            zIndex: 9990
+          }}
+        />
+      )}
+
+      {/* LEFT ROYAL INDIGO SIDEBAR (JOBIE STYLE WITH CURVED ACTIVE CUTOUT) */}
+      <aside
+        className={`school-sidebar-aside ${mobileNavOpen ? 'open' : ''}`}
+        style={styles.sidebarAside}
+      >
+        <div style={styles.sidebarDotPattern} />
+
+        <div>
+          {/* Brand Crest */}
+          <div style={styles.sidebarBrandRow}>
+            <div style={styles.sidebarLogoTile}>
+              <img src={logoImg} alt="Technik Crest" style={{ width: '28px', height: '28px', objectFit: 'contain' }} />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '1.08rem', fontWeight: 800, color: '#ffffff', letterSpacing: '-0.02em', lineHeight: 1.1 }}>
+                TECHNIK
+              </div>
+              <div style={{ fontSize: '0.67rem', fontWeight: 700, color: '#93c5fd', letterSpacing: '0.1em', textTransform: 'uppercase', marginTop: '2px' }}>
+                School Portal
+              </div>
+            </div>
+            <button
+              type="button"
+              className="school-mobile-menu-btn"
+              onClick={() => setMobileNavOpen(false)}
+              style={{ marginLeft: 'auto', background: 'rgba(255,255,255,0.14)', border: 'none', borderRadius: '8px', padding: '5px', color: '#ffffff', cursor: 'pointer' }}
+            >
+              <X size={16} />
+            </button>
           </div>
 
-          <div style={styles.portalHeaderBox} className="school-portal-header-box">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', width: '100%' }}>
-              <div style={styles.schoolTitleGroup}>
-                <div style={styles.schoolIconCircleLg}>
-                  <School size={28} color="#ffffff" />
-                </div>
-                <div>
-                  <div style={styles.portalBadgeRow}>
-                    <span className="badge badge-gold">VERIFIED INSTITUTIONAL PARTNER</span>
-                    {schoolProfile.schoolCode && (
-                      <span style={styles.schoolCodePill}>CODE: {schoolProfile.schoolCode}</span>
+          <div style={{ padding: '0 22px', marginBottom: '10px', fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.12em', color: 'rgba(191, 219, 254, 0.72)', textTransform: 'uppercase' }}>
+            Unlocked Workspace
+          </div>
+
+          <div ref={schoolMenuWrapRef} style={{ position: 'relative' }}>
+            <div ref={schoolGlidePillRef} className="school-sidebar-glide-pill" aria-hidden="true" />
+            {/* Unlocked Navigation Items */}
+            <nav style={{ paddingLeft: '16px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    data-nav-id={item.id}
+                    type="button"
+                    onClick={() => handleSelectNav(item.id)}
+                    className={`school-sidebar-nav-btn ${isActive ? 'school-sidebar-nav-btn-active' : ''}`}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                      <Icon
+                        size={18}
+                        color={isActive ? '#0c2d6b' : '#bfdbfe'}
+                        style={{
+                          transition: 'color 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)',
+                          transform: isActive ? 'scale(1.06)' : 'scale(1)',
+                          flexShrink: 0
+                        }}
+                      />
+                      <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.label}</span>
+                    </span>
+                    {item.badge !== undefined && (
+                      <span
+                        style={{
+                          padding: '2px 8px',
+                          borderRadius: '999px',
+                          fontSize: '0.72rem',
+                          fontWeight: 800,
+                          background: isActive ? '#dbeafe' : 'rgba(255,255,255,0.16)',
+                          color: isActive ? '#1e3a8a' : '#ffffff',
+                          transition: 'background-color 0.28s ease, color 0.28s ease'
+                        }}
+                      >
+                        {item.badge}
+                      </span>
                     )}
-                  </div>
-                  <h1 style={styles.schoolPortalName}>
-                    {loadingProfile && !schoolProfile.schoolName ? 'Loading School Details...' : (schoolProfile.schoolName || 'School Dashboard')}
-                  </h1>
-                  <p style={styles.schoolPortalSub}>
-                    {[
-                      schoolProfile.city && schoolProfile.state ? `${schoolProfile.city}, ${schoolProfile.state}` : (schoolProfile.city || schoolProfile.state),
-                      schoolProfile.principalName ? `Principal: ${schoolProfile.principalName}` : null,
-                      coordinator.name ? `Coordinator: ${coordinator.name}` : null
-                    ].filter(Boolean).join(' | ')}
-                  </p>
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Locked Modules Status inside Sidebar Panel (Hidden for Teacher role) */}
+            {!isTeacherRole && (!schoolProfile.olympiadAccess || !schoolProfile.prideAwardAccess) && (
+              <div style={{ marginTop: '22px' }}>
+                <div style={{ position: 'relative', zIndex: 2, padding: '0 22px', marginBottom: '8px', fontSize: '0.66rem', fontWeight: 700, letterSpacing: '0.12em', color: 'rgba(253, 230, 138, 0.85)', textTransform: 'uppercase' }}>
+                  Locked Modules
+                </div>
+                <div style={{ paddingLeft: '16px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                  {!schoolProfile.olympiadAccess && (
+                    <button
+                      type="button"
+                      data-nav-id="olympiad-reg"
+                      onClick={() => handleSelectNav('olympiad-reg')}
+                      className={`school-sidebar-nav-btn ${activeTab === 'olympiad-reg' ? 'school-sidebar-nav-btn-active' : ''}`}
+                      style={activeTab === 'olympiad-reg' ? undefined : { color: 'rgba(255, 255, 255, 0.68)' }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                        <Lock
+                          size={15}
+                          color={activeTab === 'olympiad-reg' ? '#d97706' : '#fcd34d'}
+                          style={{
+                            transition: 'color 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)',
+                            transform: activeTab === 'olympiad-reg' ? 'scale(1.06)' : 'scale(1)',
+                            flexShrink: 0
+                          }}
+                        />
+                        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Olympiad Portal</span>
+                      </span>
+                      <span
+                        style={{
+                          padding: '2px 7px',
+                          borderRadius: '999px',
+                          fontSize: '0.66rem',
+                          fontWeight: 800,
+                          background: activeTab === 'olympiad-reg' ? '#fef3c7' : 'rgba(245, 158, 11, 0.22)',
+                          color: activeTab === 'olympiad-reg' ? '#92400e' : '#fde68a',
+                          border: '1px solid rgba(251, 191, 36, 0.35)',
+                          transition: 'background-color 0.28s ease, color 0.28s ease'
+                        }}
+                      >
+                        Locked
+                      </span>
+                    </button>
+                  )}
+
+                  {!schoolProfile.prideAwardAccess && (
+                    <button
+                      type="button"
+                      data-nav-id="pride-nominated-list"
+                      onClick={() => handleSelectNav('pride-nominated-list')}
+                      className={`school-sidebar-nav-btn ${activeTab === 'pride-nominated-list' ? 'school-sidebar-nav-btn-active' : ''}`}
+                      style={activeTab === 'pride-nominated-list' ? undefined : { color: 'rgba(255, 255, 255, 0.68)' }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                        <Lock
+                          size={15}
+                          color={activeTab === 'pride-nominated-list' ? '#d97706' : '#fcd34d'}
+                          style={{
+                            transition: 'color 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)',
+                            transform: activeTab === 'pride-nominated-list' ? 'scale(1.06)' : 'scale(1)',
+                            flexShrink: 0
+                          }}
+                        />
+                        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Pride Award</span>
+                      </span>
+                      <span
+                        style={{
+                          padding: '2px 7px',
+                          borderRadius: '999px',
+                          fontSize: '0.66rem',
+                          fontWeight: 800,
+                          background: activeTab === 'pride-nominated-list' ? '#fef3c7' : 'rgba(245, 158, 11, 0.22)',
+                          color: activeTab === 'pride-nominated-list' ? '#92400e' : '#fde68a',
+                          border: '1px solid rgba(251, 191, 36, 0.35)',
+                          transition: 'background-color 0.28s ease, color 0.28s ease'
+                        }}
+                      >
+                        Locked
+                      </span>
+                    </button>
+                  )}
                 </div>
               </div>
-
-              <button 
-                type="button"
-                onClick={handleLogout}
-                style={{
-                  background: 'rgba(239, 68, 68, 0.12)',
-                  border: '1px solid rgba(239, 68, 68, 0.4)',
-                  color: '#fca5a5',
-                  padding: '0.45rem 0.95rem',
-                  borderRadius: '10px',
-                  fontSize: '0.82rem',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  transition: 'all 0.2s'
-                }}
-              >
-                <LogOut size={15} /> Sign Out Portal
-              </button>
-            </div>
-
-            {/* Quick Metrics Bar */}
-            <div style={styles.portalMetricsRow} className="school-metrics-row">
-              <div style={styles.metricPill}>
-                <Users size={16} color="#38bdf8" />
-                <span>Total Enrolled: <strong>{submittedRoster.length} Students</strong></span>
-              </div>
-              <div style={styles.metricPill}>
-                <Trophy size={16} color="#fbbf24" />
-                <span>Pride Award Nominations: <strong>{prideNominations.length}</strong></span>
-              </div>
-              <div style={styles.metricPill}>
-                <FileCheck size={16} color="#4ade80" />
-                <span>Verified Certificates: <strong>{submittedRoster.filter(r => r.status.includes('Verified')).length}</strong></span>
-              </div>
-            </div>
+            )}
           </div>
-
-          {/* DEDICATED SCHOOL PORTAL OPTIONS NAVIGATION TABS (IMAGE 1) */}
-          <div style={styles.tabNavRow} className="school-tab-nav">
-            <button 
-              className="school-tab-btn"
-              style={{
-                ...styles.tabNavBtn,
-                ...(activeTab === 'roster' ? styles.tabNavBtnActiveBlue : {})
-              }}
-              onClick={() => setActiveTab('roster')}
-            >
-              <Users size={16} />
-              <span>All Students ({submittedRoster.length})</span>
-            </button>
-
-            <button 
-              className="school-tab-btn"
-              style={{
-                ...styles.tabNavBtn,
-                ...(activeTab === 'pride-nominated-list' ? styles.tabNavBtnActiveGold : {})
-              }}
-              onClick={() => { setActiveTab('pride-nominated-list'); fetchPrideNominations(); }}
-            >
-              <Trophy size={16} color={activeTab === 'pride-nominated-list' ? '#041026' : '#fbbf24'} />
-              <span>Nominated for Pride Award ({prideNominations.length})</span>
-            </button>
-
-            <button 
-              className="school-tab-btn"
-              style={{
-                ...styles.tabNavBtn,
-                ...(activeTab === 'nominate-pride' ? styles.tabNavBtnActiveGold : {})
-              }}
-              onClick={() => { 
-                setActiveTab('nominate-pride'); 
-                setFormType('pride'); 
-                setFormSubmitted(false); 
-                setSubmitError('');
-                if (studentList.length === 1 && !studentList[0].name) {
-                  setStudentList([{
-                    ...studentList[0],
-                    category: 'Academics',
-                    achievementTitle: 'Academics & Scholastic Mastery'
-                  }]);
-                }
-              }}
-            >
-              <Trophy size={16} />
-              <span>+ Nominate Student</span>
-            </button>
-
-            <button 
-              className="school-tab-btn"
-              style={{
-                ...styles.tabNavBtn,
-                ...(activeTab === 'olympiad-reg' ? styles.tabNavBtnActiveOrange : {})
-              }}
-              onClick={() => { setActiveTab('olympiad-reg'); setFormType('olympiad'); setFormSubmitted(false); setSubmitError(''); }}
-            >
-              <BookOpen size={16} />
-              <span>Olympiad Registration</span>
-            </button>
-
-            <button 
-              className="school-tab-btn"
-              style={{
-                ...styles.tabNavBtn,
-                ...(activeTab === 'academic-assessment' ? styles.tabNavBtnActiveCyan : {})
-              }}
-              onClick={() => setActiveTab('academic-assessment')}
-            >
-              <GraduationCap size={16} color={activeTab === 'academic-assessment' ? '#041026' : '#38bdf8'} />
-              <span>Academic Assessment</span>
-            </button>
-
-            <button 
-              className="school-tab-btn"
-              style={{
-                ...styles.tabNavBtn,
-                ...(activeTab === 'study-materials' ? styles.tabNavBtnActiveCyan : {})
-              }}
-              onClick={() => setActiveTab('study-materials')}
-            >
-              <BookOpen size={16} color={activeTab === 'study-materials' ? '#041026' : '#fda4af'} />
-              <span>Study Materials</span>
-            </button>
-          </div>
-
         </div>
-      </section>
+
+        {/* Bottom School Session Card */}
+        <div style={styles.sidebarFooterCard}>
+          <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#93c5fd', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+            Institution Code
+          </div>
+          <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#ffffff', margin: '3px 0 8px', fontFamily: 'monospace' }}>
+            {schoolProfile.schoolCode || 'VERIFIED SCHOOL'}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.72rem', color: '#86efac', fontWeight: 700, marginBottom: '12px' }}>
+            <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#4ade80', boxShadow: '0 0 8px #4ade80' }} />
+            Session Active • {navItems.length} Modules
+          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '7px',
+              padding: '8px 12px',
+              borderRadius: '10px',
+              border: '1px solid rgba(255, 255, 255, 0.2)',
+              background: 'rgba(255, 255, 255, 0.1)',
+              color: '#ffffff',
+              fontWeight: 700,
+              fontSize: '0.78rem',
+              cursor: 'pointer'
+            }}
+          >
+            <LogOut size={14} /> Sign Out
+          </button>
+        </div>
+      </aside>
+
+      {/* RIGHT WORKSPACE CANVAS (#f4f5fa) */}
+      <div style={styles.mainCanvas} className="school-main-canvas">
+        {/* TOP UTILITY BAR */}
+        <header style={styles.topUtilityBar} className="school-topbar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <button
+              type="button"
+              className="school-mobile-menu-btn"
+              onClick={() => setMobileNavOpen(true)}
+              style={{
+                padding: '8px',
+                borderRadius: '10px',
+                border: '1px solid #e2e8f0',
+                background: '#ffffff',
+                color: '#3b13a1',
+                cursor: 'pointer'
+              }}
+            >
+              <Menu size={20} />
+            </button>
+            <div>
+              <h2 className="school-topbar-title" style={{ margin: 0, fontSize: '1.35rem', fontWeight: 800, color: '#1e1b4b', letterSpacing: '-0.02em' }}>
+                {activeNavLabel}
+              </h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.74rem', color: '#64748b', fontWeight: 600 }}>
+                <Link to="/" style={{ color: '#4f46e5', textDecoration: 'none', fontWeight: 700 }}>Home</Link>
+                <span>&gt;</span>
+                <span>School Portal</span>
+                <span>&gt;</span>
+                <span style={{ color: '#1e1b4b', fontWeight: 700 }}>{activeNavLabel}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Search Pill (School Admin only) */}
+          {isSchoolAdminRole && (
+            <div style={styles.topSearchPill} className="school-topbar-search">
+              <Search size={16} color="#64748b" />
+              <input
+                type="text"
+                value={rosterSearch}
+                onChange={(e) => {
+                  setRosterSearch(e.target.value);
+                  if (activeTab !== 'roster') setActiveTab('roster');
+                }}
+                placeholder="Search student name, grade, or roll no..."
+                style={{
+                  border: 'none',
+                  outline: 'none',
+                  background: 'transparent',
+                  color: '#0f172a',
+                  fontSize: '0.84rem',
+                  width: '100%'
+                }}
+              />
+            </div>
+          )}
+
+          {/* Right Action Pills + User Avatar */}
+          <div className="school-topbar-actions" style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <div
+              title="Unlocked Modules"
+              style={{
+                position: 'relative',
+                width: 40,
+                height: 40,
+                borderRadius: '14px',
+                background: '#ffffff',
+                border: '1px solid #e5e7f3',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#3b13a1',
+                boxShadow: '0 4px 12px rgba(61, 19, 163, 0.06)'
+              }}
+            >
+              <Bell size={18} />
+              <span style={{ position: 'absolute', top: -5, right: -5, background: '#4f46e5', color: '#ffffff', borderRadius: '999px', fontSize: '0.64rem', fontWeight: 800, padding: '1px 5px', border: '2px solid #f4f5fa' }}>
+                {navItems.length}
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', background: '#ffffff', padding: '5px 12px 5px 6px', borderRadius: '999px', border: '1px solid #e5e7f3', boxShadow: '0 4px 12px rgba(61, 19, 163, 0.06)' }}>
+              <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'linear-gradient(135deg, #4f46e5 0%, #9333ea 100%)', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '0.84rem' }}>
+                {(schoolProfile.activeUserName || coordinator.name || schoolProfile.schoolName || 'S').charAt(0).toUpperCase()}
+              </div>
+              <div style={{ lineHeight: 1.15 }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0f172a' }}>
+                  {schoolProfile.activeUserName || coordinator.name || schoolProfile.schoolName || 'Coordinator'}
+                </div>
+                <div style={{ fontSize: '0.67rem', fontWeight: 700, color: '#4f46e5' }}>
+                  {isTeacherRole
+                    ? 'Teacher'
+                    : isTechnikCoordinatorRole
+                      ? 'Technik Coordinator'
+                      : 'School Admin'}
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={openAuthenticatorSetupModal}
+              title="Link Authenticator App for Login Verification"
+              style={{
+                background: '#eef2ff',
+                border: '1px solid #c7d2fe',
+                color: '#4338ca',
+                padding: '0.5rem 0.85rem',
+                borderRadius: '12px',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}
+            >
+              <Smartphone size={14} /> Authenticator App
+            </button>
+
+            <button
+              type="button"
+              className="school-signout-btn"
+              onClick={handleLogout}
+              style={{
+                background: '#fef2f2',
+                border: '1px solid #fecaca',
+                color: '#b91c1c',
+                padding: '0.5rem 0.95rem',
+                borderRadius: '12px',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                transition: 'all 0.2s ease'
+              }}
+            >
+              <LogOut size={14} /> Sign Out
+            </button>
+          </div>
+        </header>
+
+        <main style={{ padding: '0 28px 40px' }} className="school-body-wrap school-content-fade">
+          <div key={activeTab} className="school-tab-panel-enter">
+
+      {/* ========================================================================= */}
+      {/* DASHBOARD OVERVIEW & ANALYTICS GRAPHS                                     */}
+      {/* ========================================================================= */}
+      {isSchoolAdminRole && activeTab === 'dashboard' && (
+        <section style={styles.sectionPadding}>
+          <SchoolDashboard
+            schoolProfile={schoolProfile}
+            loadingProfile={loadingProfile}
+            coordinator={coordinator}
+            coordinatorsCount={coordinatorsCount}
+            students={submittedRoster}
+            prideNominations={prideNominations}
+            onNavigateTab={handleSelectNav}
+          />
+        </section>
+      )}
 
       {/* ========================================================================= */}
       {/* PART 1: STUDENT MANAGEMENT (ADD MANUAL/EXCEL, UPDATE, DELETE/BULK)        */}
       {/* ========================================================================= */}
-      {activeTab === 'roster' && (
+      {isSchoolAdminRole && activeTab === 'roster' && (
         <section style={styles.sectionPadding}>
-          <div className="container">
+          <div style={{ width: '100%' }}>
             <StudentManager
               schoolProfile={schoolProfile}
               students={submittedRoster}
               loading={loadingRoster}
+              externalSearch={rosterSearch}
+              onExternalSearchChange={setRosterSearch}
               onRefresh={fetchStudents}
               onOpenSkillCompass={(st) => setSelectedStudentForModal({
                 id: st.id,
@@ -1245,7 +1971,14 @@ export default function Schools() {
       {/* ========================================================================= */}
       {/* OPTION 2: NOMINATED FOR PRIDE AWARD LIST VIEW (IMAGE 3)                   */}
       {/* ========================================================================= */}
-      {activeTab === 'pride-nominated-list' && (
+      {activeTab === 'pride-nominated-list' && !schoolProfile.prideAwardAccess && (
+        <section style={styles.sectionPadding}>
+          <div className="container">
+            {renderAccessLockedCard('Technik Pride Award Nominations', 'By default, schools start with All Students, Academic, and Manage Coordinators modules. Please contact Technik Portal Super Admin to unlock Pride Award access under School Access Management.')}
+          </div>
+        </section>
+      )}
+      {activeTab === 'pride-nominated-list' && schoolProfile.prideAwardAccess && (
         <section style={styles.sectionPadding}>
           <div className="container">
             <div style={styles.rosterCardWrapper}>
@@ -1348,7 +2081,81 @@ export default function Schools() {
                             st.nominationStatus === 'Award Issued' ||
                             st.adminStatus?.toLowerCase().includes('approved');
 
-                          return (
+                          /**
+   * ============================================================================
+   * Function      : renderAccessLockedCard
+   * Module / Part : Gated Module Prompt Helper (Schools.jsx)
+   * Used In Pages : /schools (Schools.jsx -> Pride Award & Olympiad tabs)
+   * Description   : Renders a vibrant light-themed lock card when a school has
+   *                 not yet been granted access to Olympiad Registration or Pride
+   *                 Award modules by Technik Portal Administration.
+   * Parameters    : title (string), message (string)
+   * Returns       : JSX.Element - Light institutional access-approval notice card
+   * Conditions    :
+   *   - Condition 1: Displayed only when prideAwardAccess or olympiadAccess is false
+   *   - Condition 2: Guides school to default unlocked Academic & Students tabs via button
+   *   - Condition 3: Displays active schoolCode cleanly for support reference
+   * Side Effects  : None (triggers setActiveTab('academic-assessment') on button click)
+   * ============================================================================
+   */
+  const renderAccessLockedCard = (title, message) => (
+    <div
+      style={{
+        background: 'linear-gradient(145deg, #ffffff 0%, #fffbeb 65%, #eef2ff 100%)',
+        border: '1px solid #fde68a',
+        borderRadius: '20px',
+        padding: '2.5rem 2rem',
+        textAlign: 'center',
+        boxShadow: '0 14px 36px -14px rgba(217, 119, 6, 0.2)',
+        maxWidth: '720px',
+        margin: '0 auto'
+      }}
+    >
+      <div
+        style={{
+          width: 60,
+          height: 60,
+          borderRadius: '18px',
+          background: 'linear-gradient(135deg, #f59e0b 0%, #ea580c 100%)',
+          color: '#ffffff',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          marginBottom: '14px',
+          boxShadow: '0 10px 22px -6px rgba(217, 119, 6, 0.45)'
+        }}
+      >
+        <Lock size={28} />
+      </div>
+      <h3 style={{ margin: '0 0 8px', fontSize: '1.35rem', fontWeight: 800, color: '#0f172a' }}>{title}</h3>
+      <p style={{ margin: '0 auto 18px', maxWidth: '540px', fontSize: '0.92rem', color: '#475569', lineHeight: 1.6 }}>
+        {message}
+      </p>
+      <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', flexWrap: 'wrap' }}>
+        <span style={{ padding: '6px 14px', borderRadius: '999px', background: '#fef3c7', color: '#92400e', fontWeight: 700, fontSize: '0.78rem', border: '1px solid #fde68a' }}>
+          School Code: {schoolProfile.schoolCode || 'Pending'}
+        </span>
+        <button
+          type="button"
+          onClick={() => setActiveTab('academic-assessment')}
+          style={{
+            padding: '7px 16px',
+            borderRadius: '999px',
+            border: 'none',
+            background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+            color: '#ffffff',
+            fontWeight: 700,
+            fontSize: '0.78rem',
+            cursor: 'pointer'
+          }}
+        >
+          Go to Academic Workspace →
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
                           <tr key={st.id || i} style={styles.tableBodyRow}>
                             <td style={styles.tdCellBold}>
                               <div 
@@ -1604,7 +2411,14 @@ export default function Schools() {
       {/* ========================================================================= */}
       {/* OPTION 3: + NOMINATE STUDENT FOR PRIDE AWARD VIEW (IMAGE 4)               */}
       {/* ========================================================================= */}
-      {activeTab === 'nominate-pride' && (
+      {activeTab === 'nominate-pride' && !schoolProfile.prideAwardAccess && (
+        <section style={styles.sectionPadding}>
+          <div className="container">
+            {renderAccessLockedCard('Submit Pride Award Nomination', 'Pride Award nomination access is currently locked for this school. Once an administrator enables Pride Award access in Technik Portal → School Access Management, you can nominate students here.')}
+          </div>
+        </section>
+      )}
+      {activeTab === 'nominate-pride' && schoolProfile.prideAwardAccess && (
         <section style={styles.sectionPadding}>
           <div className="container">
             
@@ -1932,7 +2746,81 @@ export default function Schools() {
                       const selectedCat = PRIDE_CATEGORIES.find(c => c.id === student.category || c.name === student.category) || PRIDE_CATEGORIES[0];
                       const studentTier = getNominationTier(student.studentClass);
 
-                      return (
+                      /**
+   * ============================================================================
+   * Function      : renderAccessLockedCard
+   * Module / Part : Gated Module Prompt Helper (Schools.jsx)
+   * Used In Pages : /schools (Schools.jsx -> Pride Award & Olympiad tabs)
+   * Description   : Renders a vibrant light-themed lock card when a school has
+   *                 not yet been granted access to Olympiad Registration or Pride
+   *                 Award modules by Technik Portal Administration.
+   * Parameters    : title (string), message (string)
+   * Returns       : JSX.Element - Light institutional access-approval notice card
+   * Conditions    :
+   *   - Condition 1: Displayed only when prideAwardAccess or olympiadAccess is false
+   *   - Condition 2: Guides school to default unlocked Academic & Students tabs via button
+   *   - Condition 3: Displays active schoolCode cleanly for support reference
+   * Side Effects  : None (triggers setActiveTab('academic-assessment') on button click)
+   * ============================================================================
+   */
+  const renderAccessLockedCard = (title, message) => (
+    <div
+      style={{
+        background: 'linear-gradient(145deg, #ffffff 0%, #fffbeb 65%, #eef2ff 100%)',
+        border: '1px solid #fde68a',
+        borderRadius: '20px',
+        padding: '2.5rem 2rem',
+        textAlign: 'center',
+        boxShadow: '0 14px 36px -14px rgba(217, 119, 6, 0.2)',
+        maxWidth: '720px',
+        margin: '0 auto'
+      }}
+    >
+      <div
+        style={{
+          width: 60,
+          height: 60,
+          borderRadius: '18px',
+          background: 'linear-gradient(135deg, #f59e0b 0%, #ea580c 100%)',
+          color: '#ffffff',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          marginBottom: '14px',
+          boxShadow: '0 10px 22px -6px rgba(217, 119, 6, 0.45)'
+        }}
+      >
+        <Lock size={28} />
+      </div>
+      <h3 style={{ margin: '0 0 8px', fontSize: '1.35rem', fontWeight: 800, color: '#0f172a' }}>{title}</h3>
+      <p style={{ margin: '0 auto 18px', maxWidth: '540px', fontSize: '0.92rem', color: '#475569', lineHeight: 1.6 }}>
+        {message}
+      </p>
+      <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', flexWrap: 'wrap' }}>
+        <span style={{ padding: '6px 14px', borderRadius: '999px', background: '#fef3c7', color: '#92400e', fontWeight: 700, fontSize: '0.78rem', border: '1px solid #fde68a' }}>
+          School Code: {schoolProfile.schoolCode || 'Pending'}
+        </span>
+        <button
+          type="button"
+          onClick={() => setActiveTab('academic-assessment')}
+          style={{
+            padding: '7px 16px',
+            borderRadius: '999px',
+            border: 'none',
+            background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+            color: '#ffffff',
+            fontWeight: 700,
+            fontSize: '0.78rem',
+            cursor: 'pointer'
+          }}
+        >
+          Go to Academic Workspace →
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
                       <div key={student.id} style={styles.studentEntryCard}>
                         
                         <div style={styles.studentEntryHeader}>
@@ -2256,7 +3144,14 @@ export default function Schools() {
       {/* ========================================================================= */}
       {/* OPTION 4: OLYMPIAD REGISTRATION VIEW                                      */}
       {/* ========================================================================= */}
-      {activeTab === 'olympiad-reg' && (
+      {activeTab === 'olympiad-reg' && !schoolProfile.olympiadAccess && (
+        <section style={styles.sectionPadding}>
+          <div className="container">
+            {renderAccessLockedCard('Olympiad Student Registration', 'Olympiad Registration is currently locked for this school. Contact Technik Administration to grant Olympiad access from Technik Portal → School Access Management.')}
+          </div>
+        </section>
+      )}
+      {activeTab === 'olympiad-reg' && schoolProfile.olympiadAccess && (
         <section style={styles.sectionPadding}>
           <div className="container">
             
@@ -2683,13 +3578,15 @@ export default function Schools() {
                 </div>
 
                 <div style={styles.formFooterRow}>
-                  <button 
-                    type="button"
-                    onClick={() => setActiveTab('roster')}
-                    style={styles.backBtn}
-                  >
-                    &larr; Back to Students List
-                  </button>
+                  {isSchoolAdminRole && (
+                    <button 
+                      type="button"
+                      onClick={() => setActiveTab('roster')}
+                      style={styles.backBtn}
+                    >
+                      &larr; Back to Students List
+                    </button>
+                  )}
 
                   <button 
                     type="submit"
@@ -2721,29 +3618,37 @@ export default function Schools() {
       )}
 
       {/* ========================================================================= */}
-      {/* OPTION 5: ACADEMIC ASSESSMENT & EVALUATION SETUP (AI DOC SCRAPER & GRID)   */}
+      {/* OPTION 5: ACADEMIC (AI LEARNING INTEL, LEGACY V1, & LMS STUDY MATERIALS)  */}
       {/* ========================================================================= */}
-      {activeTab === 'academic-assessment' && (
-        <section style={{ ...styles.sectionPadding, background: '#040d1a', minHeight: '80vh' }}>
-          <div className="container" style={{ maxWidth: 1200, margin: '0 auto', padding: '0 20px' }}>
+      {(isSchoolAdminRole || isTeacherRole) && activeTab === 'academic-assessment' && (
+        <section style={{ ...styles.sectionPadding, background: 'transparent', minHeight: '75vh' }}>
+          <div style={{ width: '100%' }}>
             <AcademicAssessmentEvaluation
               schoolProfile={schoolProfile}
               enrolledStudents={submittedRoster}
+              initialMode={academicInitialMode}
             />
           </div>
         </section>
       )}
 
       {/* ========================================================================= */}
-      {/* OPTION 6: STUDY MATERIALS LIBRARY (PROTECTED TECHNIK WATERMARKED READER)   */}
+      {/* OPTION 6: MANAGE COORDINATORS                                             */}
       {/* ========================================================================= */}
-      {activeTab === 'study-materials' && (
-        <section style={{ ...styles.sectionPadding, background: '#040d1a', minHeight: '80vh' }}>
-          <div className="container" style={{ maxWidth: 1200, margin: '0 auto', padding: '0 20px' }}>
-            <SchoolStudyMaterials schoolProfile={schoolProfile} />
+      {isSchoolAdminRole && activeTab === 'coordinators' && (
+        <section style={{ ...styles.sectionPadding, background: 'transparent', minHeight: '70vh' }}>
+          <div style={{ width: '100%' }}>
+            <ManageCoordinators
+              schoolProfile={schoolProfile}
+              onCoordinatorUpdated={(list) => setCoordinatorsCount(Array.isArray(list) ? list.length : 0)}
+            />
           </div>
         </section>
       )}
+          </div>
+
+        </main>
+      </div>
 
       {/* Technik Skill Compass & Student Further Data Modal */}
       {selectedStudentForModal && (
@@ -2757,6 +3662,146 @@ export default function Schools() {
         />
       )}
 
+      {/* Self-Service Authenticator App Setup Modal */}
+      {authSetupModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Authenticator App Setup"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9995,
+            background: 'rgba(15, 23, 42, 0.5)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: '460px',
+              background: '#ffffff',
+              color: '#0f172a',
+              borderRadius: '20px',
+              border: '1px solid #e2e8f0',
+              padding: '24px',
+              boxShadow: '0 24px 48px rgba(15, 23, 42, 0.22)'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', paddingBottom: '10px', borderBottom: '1px solid #e2e8f0' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Smartphone size={20} color="#4338ca" />
+                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800 }}>Authenticator App 2FA</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAuthSetupModalOpen(false)}
+                style={{ padding: '6px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#334155', cursor: 'pointer' }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <p style={{ margin: '0 0 14px', fontSize: '0.84rem', color: '#475569', lineHeight: 1.5 }}>
+              Scan this QR code in Microsoft Authenticator or Google Authenticator for{' '}
+              <strong style={{ color: '#0f172a' }}>{authSetupState.email}</strong>. At login, you can choose either{' '}
+              <strong>Email OTP</strong> or your <strong>Authenticator App</strong>.
+            </p>
+
+            {authSetupState.loading ? (
+              <div style={{ padding: '32px', textAlign: 'center', color: '#64748b' }}>
+                <Loader2 size={26} className="spin" style={{ margin: '0 auto 8px', color: '#4338ca' }} />
+                Generating QR setup code...
+              </div>
+            ) : (
+              <>
+                {authSetupState.actToken && (
+                  <div style={{ textAlign: 'center', marginBottom: '14px' }}>
+                    <img
+                      src={getMfaSetupQrSrc(authSetupState.email, authSetupState.actToken, 'school')}
+                      alt="Authenticator QR Code"
+                      style={{
+                        width: '190px',
+                        height: '190px',
+                        borderRadius: '12px',
+                        border: '1px solid #cbd5e1',
+                        padding: '8px',
+                        background: '#ffffff'
+                      }}
+                    />
+                  </div>
+                )}
+
+                {authSetupState.error && (
+                  <div style={{ marginBottom: '12px', padding: '10px 12px', borderRadius: '10px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: '0.82rem', fontWeight: 600 }}>
+                    {authSetupState.error}
+                  </div>
+                )}
+
+                {authSetupState.success && (
+                  <div style={{ marginBottom: '12px', padding: '10px 12px', borderRadius: '10px', background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#065f46', fontSize: '0.82rem', fontWeight: 600 }}>
+                    {authSetupState.success}
+                  </div>
+                )}
+
+                <form onSubmit={handleVerifyAuthenticatorEnrollment} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <label style={{ fontSize: '0.78rem', fontWeight: 700, color: '#334155' }}>
+                    Enter 6-digit Authenticator Code to Confirm *
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={authSetupState.code}
+                    onChange={(e) => setAuthSetupState((prev) => ({ ...prev, code: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
+                    placeholder="e.g. 482910"
+                    style={{
+                      width: '100%',
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      border: '1px solid #cbd5e1',
+                      fontSize: '1rem',
+                      fontWeight: 800,
+                      letterSpacing: '0.2em',
+                      textAlign: 'center'
+                    }}
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setAuthSetupModalOpen(false)}
+                      style={{ padding: '8px 14px', borderRadius: '9px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#334155', fontWeight: 600, fontSize: '0.84rem', cursor: 'pointer' }}
+                    >
+                      Close
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={authSetupState.verifying || !authSetupState.actToken}
+                      style={{
+                        padding: '8px 16px',
+                        borderRadius: '9px',
+                        border: 'none',
+                        background: 'linear-gradient(135deg, #4f46e5, #6366f1)',
+                        color: '#ffffff',
+                        fontWeight: 700,
+                        fontSize: '0.84rem',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {authSetupState.verifying ? 'Verifying...' : 'Verify & Link Authenticator'}
+                    </button>
+                  </div>
+                </form>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }
@@ -2764,20 +3809,108 @@ export default function Schools() {
 const styles = {
   page: {
     minHeight: '100vh',
-    background: '#f8fafc',
+    display: 'flex',
+    background: 'radial-gradient(140% 42% at 20% 0%, rgba(56, 189, 248, 0.24) 0%, rgba(37, 99, 235, 0.22) 38%, transparent 72%), linear-gradient(180deg, #0d3d91 0%, #0a2d6e 26%, #071c47 52%, #040d21 78%, #020306 100%)',
     color: '#0f172a',
-    paddingBottom: '2.5rem',
+    colorScheme: 'light',
+    overflowX: 'clip',
+  },
+  sidebarAside: {
+    position: 'fixed',
+    top: 0,
+    left: 0,
+    bottom: 0,
+    width: '264px',
+    height: '100vh',
+    flexShrink: 0,
+    background: 'radial-gradient(140% 42% at 20% 0%, rgba(56, 189, 248, 0.24) 0%, rgba(37, 99, 235, 0.22) 38%, transparent 72%), linear-gradient(180deg, #0d3d91 0%, #0a2d6e 26%, #071c47 52%, #040d21 78%, #020306 100%)',
+    color: '#ffffff',
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'space-between',
+    padding: '26px 0 22px 0',
+    overflowY: 'auto',
+    overflowX: 'hidden',
+    zIndex: 9980,
+  },
+  sidebarDotPattern: {
+    position: 'absolute',
+    bottom: '14px',
+    left: '14px',
+    width: '90px',
+    height: '60px',
+    backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.25) 1.5px, transparent 1.5px)',
+    backgroundSize: '11px 11px',
+    pointerEvents: 'none',
+  },
+  sidebarBrandRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '12px',
+    padding: '0 22px 24px',
+  },
+  sidebarLogoTile: {
+    width: '44px',
+    height: '44px',
+    borderRadius: '14px',
+    background: '#ffffff',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    boxShadow: '0 10px 24px rgba(15, 23, 42, 0.24)',
+    flexShrink: 0,
+  },
+  sidebarFooterCard: {
+    position: 'relative',
+    zIndex: 2,
+    margin: '18px 18px 0',
+    padding: '14px 16px',
+    borderRadius: '16px',
+    background: 'rgba(255, 255, 255, 0.09)',
+    border: '1px solid rgba(255, 255, 255, 0.16)',
+    backdropFilter: 'blur(8px)',
+  },
+  mainCanvas: {
+    flex: 1,
+    minWidth: 0,
+    marginLeft: '264px',
+    minHeight: '100vh',
+    background: '#f4f5fa',
+    borderTopLeftRadius: '30px',
+    borderBottomLeftRadius: '30px',
+    boxShadow: '-12px 0 36px rgba(15, 23, 42, 0.16)',
+    display: 'flex',
+    flexDirection: 'column',
+  },
+  topUtilityBar: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '16px',
+    padding: '20px 28px 16px',
+    flexWrap: 'wrap',
+  },
+  topSearchPill: {
+    flex: '1 1 260px',
+    maxWidth: '420px',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '10px',
+    background: '#e9ecf5',
+    border: '1px solid #dfe3f0',
+    borderRadius: '999px',
+    padding: '9px 18px',
   },
   sectionPadding: {
-    padding: '2rem 0',
+    padding: '0.25rem 0',
   },
 
-  /* HERO BANNER & PORTAL NAV HEADER */
+  /* HERO BANNER & PORTAL NAV HEADER (LIGHT VIBRANT DESIGN) */
   heroSection: {
     position: 'relative',
-    background: 'linear-gradient(135deg, #041026 0%, #0c2045 100%)',
-    color: '#ffffff',
-    padding: '1.5rem 0 2rem 0',
+    background: 'transparent',
+    color: '#0f172a',
+    padding: '1.25rem 0 0.75rem 0',
   },
   heroContainer: {
     position: 'relative',
@@ -2786,78 +3919,94 @@ const styles = {
   breadcrumbRow: {
     display: 'flex',
     alignItems: 'center',
-    gap: '0.4rem',
-    fontSize: '0.8rem',
+    gap: '0.45rem',
+    fontSize: '0.78rem',
     marginBottom: '0.85rem',
   },
   breadcrumbLink: {
-    color: '#94a3b8',
+    color: '#4f46e5',
     textDecoration: 'none',
-    fontWeight: 500,
+    fontWeight: 600,
   },
   breadcrumbSep: {
-    color: '#64748b',
+    color: '#94a3b8',
     fontSize: '0.75rem',
   },
   breadcrumbCurrent: {
-    color: '#ffffff',
-    fontWeight: 600,
+    color: '#334155',
+    fontWeight: 700,
   },
 
   portalHeaderBox: {
-    background: 'rgba(255, 255, 255, 0.06)',
-    border: '1px solid rgba(255, 255, 255, 0.15)',
-    borderRadius: '16px',
-    padding: '1.25rem 1.5rem',
-    backdropFilter: 'blur(10px)',
+    position: 'relative',
+    overflow: 'hidden',
+    background: 'linear-gradient(145deg, #ffffff 0%, #f8faff 100%)',
+    border: '1px solid #dbeafe',
+    borderRadius: '22px',
+    padding: '1.5rem 1.75rem',
+    boxShadow: '0 20px 44px -18px rgba(79, 70, 229, 0.16), 0 4px 12px rgba(15, 23, 42, 0.04)',
     display: 'flex',
     justifyContent: 'space-between',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: '1.25rem',
-    marginBottom: '1.25rem',
+    gap: '1.15rem',
+    marginBottom: '1.15rem',
+  },
+  headerRainbowBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '5px',
+    background: 'linear-gradient(90deg, #0ea5e9 0%, #6366f1 35%, #ec4899 70%, #f59e0b 100%)',
   },
   schoolTitleGroup: {
     display: 'flex',
     alignItems: 'center',
-    gap: '1rem',
+    gap: '1.1rem',
   },
   schoolIconCircleLg: {
-    width: '54px',
-    height: '54px',
-    borderRadius: '14px',
-    background: 'linear-gradient(135deg, #1d4ed8 0%, #1e3a8a 100%)',
+    width: '58px',
+    height: '58px',
+    borderRadius: '16px',
+    background: 'linear-gradient(135deg, #0ea5e9 0%, #6366f1 100%)',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    boxShadow: '0 4px 14px rgba(29, 78, 216, 0.3)',
+    boxShadow: '0 10px 24px -4px rgba(79, 70, 229, 0.35)',
     flexShrink: 0,
   },
   portalBadgeRow: {
     display: 'flex',
     alignItems: 'center',
-    gap: '0.65rem',
-    marginBottom: '0.3rem',
+    gap: '0.6rem',
+    flexWrap: 'wrap',
+    marginBottom: '0.35rem',
   },
   schoolCodePill: {
     fontSize: '0.72rem',
     fontWeight: 800,
-    background: 'rgba(255, 255, 255, 0.15)',
-    color: '#cbd5e1',
-    padding: '0.15rem 0.5rem',
-    borderRadius: '4px',
+    letterSpacing: '0.03em',
+    background: '#e0f2fe',
+    border: '1px solid #bae6fd',
+    color: '#0369a1',
+    padding: '0.18rem 0.65rem',
+    borderRadius: '999px',
   },
   schoolPortalName: {
-    fontSize: '1.75rem',
-    fontWeight: 900,
-    color: '#ffffff',
-    fontFamily: 'var(--font-heading)',
-    lineHeight: '1.15',
-    marginBottom: '0.2rem',
+    fontSize: '1.8rem',
+    fontWeight: 800,
+    color: '#0f172a',
+    fontFamily: "'Plus Jakarta Sans', var(--font-sans), sans-serif",
+    letterSpacing: '-0.02em',
+    textTransform: 'capitalize',
+    lineHeight: '1.18',
+    marginBottom: '0.25rem',
   },
   schoolPortalSub: {
-    fontSize: '0.82rem',
-    color: '#cbd5e1',
+    fontSize: '0.84rem',
+    color: '#475569',
+    fontWeight: 500,
   },
 
   portalMetricsRow: {
@@ -2865,63 +4014,78 @@ const styles = {
     alignItems: 'center',
     gap: '0.75rem',
     flexWrap: 'wrap',
+    width: '100%',
+    paddingTop: '0.9rem',
+    borderTop: '1px solid #e2e8f0',
   },
   metricPill: {
-    background: 'rgba(4, 16, 38, 0.8)',
-    border: '1px solid rgba(255, 255, 255, 0.18)',
-    borderRadius: '30px',
-    padding: '0.4rem 0.85rem',
+    background: '#f8fafc',
+    border: '1px solid #cbd5e1',
+    borderRadius: '12px',
+    padding: '0.48rem 0.9rem',
     display: 'flex',
     alignItems: 'center',
-    gap: '0.45rem',
-    fontSize: '0.78rem',
-    color: '#ffffff',
+    gap: '0.5rem',
+    fontSize: '0.8rem',
+    color: '#334155',
   },
 
   /* TAB NAVIGATION ROW */
   tabNavRow: {
     display: 'flex',
-    gap: '0.75rem',
+    gap: '0.45rem',
     flexWrap: 'wrap',
+    background: '#ffffff',
+    border: '1px solid #dbeafe',
+    borderRadius: '16px',
+    padding: '7px',
+    boxShadow: '0 8px 24px -10px rgba(79, 70, 229, 0.14)',
+    maxWidth: '100%',
   },
   tabNavBtn: {
-    background: 'rgba(255, 255, 255, 0.08)',
-    color: '#cbd5e1',
-    border: '1px solid rgba(255, 255, 255, 0.2)',
-    padding: '0.65rem 1.25rem',
-    borderRadius: '8px',
-    fontWeight: 800,
-    fontSize: '0.84rem',
-    fontFamily: 'var(--font-heading)',
+    background: 'transparent',
+    color: '#475569',
+    border: '1px solid transparent',
+    padding: '0.62rem 1.1rem',
+    borderRadius: '11px',
+    fontWeight: 700,
+    fontSize: '0.83rem',
+    fontFamily: "'Plus Jakarta Sans', var(--font-sans), sans-serif",
     cursor: 'pointer',
     display: 'inline-flex',
     alignItems: 'center',
-    gap: '0.5rem',
+    gap: '0.45rem',
     transition: 'all 0.2s ease',
   },
   tabNavBtnActiveBlue: {
-    background: '#38bdf8',
-    color: '#041026',
-    borderColor: '#38bdf8',
-    boxShadow: '0 4px 14px rgba(56, 189, 248, 0.35)',
-  },
-  tabNavBtnActiveGold: {
-    background: '#fbbf24',
-    color: '#041026',
-    borderColor: '#fbbf24',
-    boxShadow: '0 4px 14px rgba(251, 191, 36, 0.35)',
-  },
-  tabNavBtnActiveOrange: {
-    background: '#ea580c',
+    background: 'linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%)',
     color: '#ffffff',
-    borderColor: '#ea580c',
-    boxShadow: '0 4px 14px rgba(234, 88, 12, 0.35)',
+    boxShadow: '0 6px 18px -4px rgba(37, 99, 235, 0.4)',
   },
   tabNavBtnActiveCyan: {
-    background: '#0284c7',
+    background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
     color: '#ffffff',
-    borderColor: '#38bdf8',
-    boxShadow: '0 4px 14px rgba(2, 132, 199, 0.4)',
+    boxShadow: '0 6px 18px -4px rgba(79, 70, 229, 0.45)',
+  },
+  tabNavBtnActiveTeal: {
+    background: 'linear-gradient(135deg, #0d9488 0%, #059669 100%)',
+    color: '#ffffff',
+    boxShadow: '0 6px 18px -4px rgba(13, 148, 136, 0.42)',
+  },
+  tabNavBtnActiveGold: {
+    background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+    color: '#ffffff',
+    boxShadow: '0 6px 18px -4px rgba(217, 119, 6, 0.4)',
+  },
+  tabNavBtnActiveRose: {
+    background: 'linear-gradient(135deg, #e11d48 0%, #be123c 100%)',
+    color: '#ffffff',
+    boxShadow: '0 6px 18px -4px rgba(225, 29, 72, 0.4)',
+  },
+  tabNavBtnActiveOrange: {
+    background: 'linear-gradient(135deg, #f97316 0%, #ea580c 100%)',
+    color: '#ffffff',
+    boxShadow: '0 6px 18px -4px rgba(234, 88, 12, 0.4)',
   },
 
   /* STEPPER PROGRESS BAR */
@@ -3049,7 +4213,7 @@ const styles = {
     borderRadius: '8px',
     padding: '0.45rem 0.85rem',
     flex: '1',
-    minWidth: '240px',
+    minWidth: 'min(100%, 220px)',
     maxWidth: '400px',
   },
   rosterSearchInput: {
@@ -3295,7 +4459,7 @@ const styles = {
   /* FORM INPUT GRIDS */
   grid4Col: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))',
     gap: '1.25rem',
   },
   grid3Col: {

@@ -422,6 +422,32 @@ export async function verifyMfaSetupApi({ email, code, actToken, type = 'school'
 
 /**
  * ============================================================================
+ * Function      : requestSelfMfaSetupTokenApi
+ * Module / Part : MFA Setup API (api.js)
+ * Used In Pages : /schools (Schools.jsx)
+ * Description   : Requests a short-lived authenticator setup token for the currently logged-in
+ *                 School Admin, Teacher, or Technik Coordinator so they can bind an Authenticator App.
+ * Parameters    : None (uses authenticated JWT/CSRF headers)
+ * Returns       : Promise<Object> - { success, email, mfaSetupToken, msAuthEnabled }
+ * Conditions    :
+ *   - Condition 1: Attaches getAuthHeaders() with Bearer token and X-CSRF-Token.
+ *   - Condition 2: Sends POST to /api/auth/mfa/self-setup with credentials included.
+ *   - Condition 3: Throws readable error via parseJsonOrThrow on unauthorized requests.
+ * Side Effects  : Network POST request to /api/auth/mfa/self-setup
+ * ============================================================================
+ */
+export async function requestSelfMfaSetupTokenApi() {
+  const response = await fetch(serviceUrl(`/api/auth/mfa/self-setup`), {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include'
+  });
+
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * ============================================================================
  * Function      : loginSchoolApi
  * Module / Part : Authentication API (api.js)
  * Used In Pages : /login, /school-login, /portal-login (Login.jsx)
@@ -3733,6 +3759,214 @@ export async function deleteQuestionBankItemApi(id) {
     method: 'DELETE',
     headers: getAuthHeaders(),
     credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+// ============================================================================
+// SCHOOL ACCESS MANAGEMENT (Technik Portal) & SCHOOL COORDINATORS (School Portal)
+// ============================================================================
+
+/**
+ * ============================================================================
+ * Function      : getAdminSchoolsApi
+ * Module / Part : Admin School Access Management API (api.js)
+ * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+ * Description   : Fetches all non-deleted registered schools along with their
+ *                 Olympiad Registration and Pride Award module access flags.
+ * Parameters    : None
+ * Returns       : Promise<Object> - Response with { success, total, schools }
+ * Conditions    :
+ *   - Condition 1: Uses getAuthHeaders({}, true) so Technik Admin JWT is sent
+ *   - Condition 2: Includes credentials for CSRF/session cookies
+ *   - Condition 3: Parses JSON and throws structured errors via parseJsonOrThrow
+ * Side Effects  : Network GET request to /api/admin/schools
+ * ============================================================================
+ */
+export async function getAdminSchoolsApi() {
+  const response = await fetch(serviceUrl('/api/admin/schools'), {
+    method: 'GET',
+    headers: getAuthHeaders({}, true),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * ============================================================================
+ * Function      : updateAdminSchoolAccessApi
+ * Module / Part : Admin School Access Management API (api.js)
+ * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
+ * Description   : Grants or revokes Olympiad Registration and/or Pride Award
+ *                 Nomination permissions for a specific registered school.
+ * Parameters    : id (string), payload ({ olympiadAccess?: boolean, prideAwardAccess?: boolean })
+ * Returns       : Promise<Object> - Updated access flags for the school
+ * Conditions    :
+ *   - Condition 1: Sends PATCH to /api/admin/schools/:id/access with JSON body
+ *   - Condition 2: Attaches admin auth headers (forAdmin=true) and X-CSRF-Token
+ *   - Condition 3: Validates response via parseJsonOrThrow
+ * Side Effects  : Network PATCH request updating "SchoolDetails" access columns
+ * ============================================================================
+ */
+export async function updateAdminSchoolAccessApi(id, payload) {
+  const response = await fetch(serviceUrl(`/api/admin/schools/${encodeURIComponent(id)}/access`), {
+    method: 'PATCH',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * ============================================================================
+ * Function      : getSchoolCoordinatorsApi
+ * Module / Part : School Coordinators API (api.js)
+ * Used In Pages : /schools (ManageCoordinators.jsx, Schools.jsx)
+ * Description   : Retrieves all active coordinators and principal contacts
+ *                 registered under the authenticated school tenant.
+ * Parameters    : None
+ * Returns       : Promise<Object> - Response containing { success, total, coordinators }
+ * Conditions    :
+ *   - Condition 1: Uses school auth headers via getAuthHeaders() (forAdmin=false)
+ *   - Condition 2: Includes session credentials on cross-origin requests
+ *   - Condition 3: Throws readable API error via parseJsonOrThrow if unauthorized/failed
+ * Side Effects  : Network GET request to /api/school/coordinators
+ * ============================================================================
+ */
+export async function getSchoolCoordinatorsApi() {
+  const response = await fetch(serviceUrl('/api/school/coordinators'), {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * ============================================================================
+ * Function      : createSchoolCoordinatorApi
+ * Module / Part : School Coordinators API (api.js)
+ * Used In Pages : /schools (ManageCoordinators.jsx)
+ * Description   : Creates a new coordinator contact for the authenticated school.
+ * Parameters    : payload ({ principalName, coordinatorName, coordinatorDesignation, coordinatorMobile, coordinatorEmail })
+ * Returns       : Promise<Object> - Response containing the created coordinator
+ * Conditions    :
+ *   - Condition 1: Sends JSON POST to /api/school/coordinators with CSRF + JWT
+ *   - Condition 2: Validates server response with parseJsonOrThrow
+ *   - Condition 3: Uses school token (forAdmin=false) for strict tenant scoping
+ * Side Effects  : Network POST request inserting row into CoordinatorDetails
+ * ============================================================================
+ */
+export async function createSchoolCoordinatorApi(payload) {
+  const response = await fetch(serviceUrl('/api/school/coordinators'), {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * ============================================================================
+ * Function      : updateSchoolCoordinatorApi
+ * Module / Part : School Coordinators API (api.js)
+ * Used In Pages : /schools (ManageCoordinators.jsx)
+ * Description   : Updates an existing coordinator contact under the logged-in school.
+ * Parameters    : id (string), payload ({ principalName, coordinatorName, coordinatorDesignation, coordinatorMobile, coordinatorEmail })
+ * Returns       : Promise<Object> - Update confirmation payload
+ * Conditions    :
+ *   - Condition 1: Encodes id into /api/school/coordinators/:id PUT request
+ *   - Condition 2: Includes JSON Content-Type and school Bearer/CSRF headers
+ *   - Condition 3: Raises backend errors cleanly via parseJsonOrThrow
+ * Side Effects  : Network PUT request updating CoordinatorDetails
+ * ============================================================================
+ */
+export async function updateSchoolCoordinatorApi(id, payload) {
+  const response = await fetch(serviceUrl(`/api/school/coordinators/${encodeURIComponent(id)}`), {
+    method: 'PUT',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * ============================================================================
+ * Function      : deleteSchoolCoordinatorApi
+ * Module / Part : School Coordinators API (api.js)
+ * Used In Pages : /schools (ManageCoordinators.jsx)
+ * Description   : Soft-deletes a coordinator record belonging to the logged-in school.
+ * Parameters    : id (string) - Coordinator record ID
+ * Returns       : Promise<Object> - Deletion confirmation payload
+ * Conditions    :
+ *   - Condition 1: Sends DELETE to /api/school/coordinators/:id with school auth headers
+ *   - Condition 2: Attaches CSRF header and session credentials
+ *   - Condition 3: Validates response via parseJsonOrThrow
+ * Side Effects  : Network DELETE request marking CoordinatorDetails deleted=true
+ * ============================================================================
+ */
+export async function deleteSchoolCoordinatorApi(id) {
+  const response = await fetch(serviceUrl(`/api/school/coordinators/${encodeURIComponent(id)}`), {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * ============================================================================
+ * Function      : getSchoolAssessmentAnalyticsApi
+ * Module / Part : School Dashboard Analytics API (api.js)
+ * Used In Pages : /schools (SchoolDashboard.jsx)
+ * Description   : Retrieves year-filtered assessment test conduct summaries and
+ *                 min/avg/max student marks range distributions across V1 and V2
+ *                 assessments for the authenticated school.
+ * Parameters    : year (string|number, optional) - 4-digit year filter or 'All'
+ * Returns       : Promise<Object> - { success, year, available_years, tests }
+ * Conditions    :
+ *   - Condition 1: Appends ?year=... query parameter when a year string is passed
+ *   - Condition 2: Routes through ASSESSMENT_API_URL via serviceUrl('/api/school/academic-intel/dashboard-analytics')
+ *   - Condition 3: Attaches school JWT headers and session credentials via parseJsonOrThrow
+ * Side Effects  : Network GET request to /api/school/academic-intel/dashboard-analytics
+ * ============================================================================
+ */
+export async function getSchoolAssessmentAnalyticsApi(year = '') {
+  const q = year ? `?year=${encodeURIComponent(year)}` : '';
+  const response = await fetch(serviceUrl(`/api/school/academic-intel/dashboard-analytics${q}`), {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * ============================================================================
+ * Function      : logoutUserApi
+ * Module / Part : Unified Authentication API (api.js)
+ * Used In Pages : /schools (Schools.jsx), /admin & /technik-portal (TechnikPortal.jsx), /dashboard (Dashboard.jsx)
+ * Description   : Sends a sign-out request to POST /api/auth/logout so server-side
+ *                 session flags and HTTP-only JWT/CSRF cookies are invalidated cleanly
+ *                 whenever a user logs out from any portal.
+ * Parameters    : email (string, optional) - Active user/school email for SessionLog auditing
+ * Returns       : Promise<Object> - Logout confirmation response from backend
+ * Conditions    :
+ *   - Condition 1: Includes Content-Type JSON and active auth/CSRF headers via getAuthHeaders
+ *   - Condition 2: Passes credentials: 'include' so server clears HTTP-only access_token cookie
+ *   - Condition 3: Sends optional { email } payload when provided
+ * Side Effects  : Clears backend session state & cookies and records LOGOUT in SessionLog
+ * ============================================================================
+ */
+export async function logoutUserApi(email = '') {
+  const response = await fetch(serviceUrl('/api/auth/logout'), {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(email ? { email } : {})
   });
   return parseJsonOrThrow(response);
 }

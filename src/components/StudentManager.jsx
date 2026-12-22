@@ -72,6 +72,8 @@ export default function StudentManager({
   schoolProfile = {},
   students = [],
   loading = false,
+  externalSearch,
+  onExternalSearchChange,
   onRefresh,
   onOpenSkillCompass,
   onRegisterOlympiad,
@@ -79,6 +81,13 @@ export default function StudentManager({
 }) {
   // Search & Filter State
   const [search, setSearch] = useState('');
+  const effectiveSearch = externalSearch !== undefined ? externalSearch : search;
+  const setEffectiveSearch = (val) => {
+    setSearch(val);
+    if (typeof onExternalSearchChange === 'function') {
+      onExternalSearchChange(val);
+    }
+  };
   const [gradeFilter, setGradeFilter] = useState('All');
   const [yearFilter, setYearFilter] = useState('All');
 
@@ -141,7 +150,7 @@ export default function StudentManager({
   // Filtered List
   const filteredStudents = useMemo(() => {
     return students.filter(st => {
-      const q = search.trim().toLowerCase();
+      const q = effectiveSearch.trim().toLowerCase();
       const name = (st.studentName || st.name || '').toLowerCase();
       const roll = (st.rollNo || '').toLowerCase();
       const father = (st.fatherName || '').toLowerCase();
@@ -155,7 +164,7 @@ export default function StudentManager({
 
       return matchesSearch && matchesGrade && matchesYear;
     });
-  }, [students, search, gradeFilter, yearFilter]);
+  }, [students, effectiveSearch, gradeFilter, yearFilter]);
 
   // Selection Handlers
   /**
@@ -562,8 +571,8 @@ export default function StudentManager({
           <input
             type="text"
             placeholder="Search by student name, roll no, father, mother, or email..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            value={effectiveSearch}
+            onChange={(e) => setEffectiveSearch(e.target.value)}
             style={styles.searchInput}
           />
         </div>
@@ -640,7 +649,7 @@ export default function StudentManager({
                       <Users size={36} color="#cbd5e1" style={{ margin: '0 auto 0.75rem auto' }} />
                       <p style={{ fontWeight: 600, color: '#475569' }}>No student records found</p>
                       <p style={{ fontSize: '0.85rem', color: '#94a3b8' }}>
-                        {search || gradeFilter !== 'All' 
+                        {effectiveSearch || gradeFilter !== 'All' 
                           ? 'Try clearing the search query or grade filters.' 
                           : 'Click "+ Add Student" or "Import Excel / CSV" to enrol your first student.'}
                       </p>

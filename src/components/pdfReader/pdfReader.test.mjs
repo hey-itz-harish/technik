@@ -17,7 +17,10 @@ import {
   writeThemePref,
   paintPdfWatermark,
   INITIAL_DETERRENCE_STATE,
-  reduceDeterrenceState
+  reduceDeterrenceState,
+  getVisiblePagesForMode,
+  stepReaderPage,
+  canStepReaderPage
 } from './pdfReaderUtils.js';
 
 /**
@@ -166,6 +169,14 @@ test('deterrence state machine: window blur obscures, focus clears, keyup does n
   state = reduceDeterrenceState(state, { type: 'PRINTSCREEN_DOWN' });
   assert.equal(state.obscured, true);
 
+  // Resume action clears blur/hidden states cleanly once window is back
+  let blurState = reduceDeterrenceState(INITIAL_DETERRENCE_STATE, { type: 'WINDOW_BLUR' });
+  blurState = reduceDeterrenceState(blurState, { type: 'VISIBILITY_CHANGE', hidden: true });
+  assert.equal(blurState.obscured, true);
+  blurState = reduceDeterrenceState(blurState, { type: 'RESUME_READING' });
+  assert.equal(blurState.obscured, false);
+  assert.equal(blurState.reason, '');
+
   state = reduceDeterrenceState(state, { type: 'PRINTSCREEN_RELEASE_EXPIRE' });
   assert.equal(state.obscured, false);
 });
@@ -196,4 +207,21 @@ test('exclusion & security checks: canvas-only rendering, no print/download UI, 
   assert.equal(/IntersectionObserver/.test(canvasSrc), true, 'Missing IntersectionObserver lazy page render');
   assert.equal(/OpenSourceDialog|FolderOpen|Open PDF/.test(combined), false, 'Open PDF / Recent Files UI must not exist');
   assert.equal(/eval\s*\(|new\s+Function/.test(combined), false, 'Must not use eval or new Function');
+  assert.equal(/useState\(['"]spread['"]\)/.test(viewerSrc), true, 'Default view mode must be two-page spread');
+  assert.equal(/technik-turn-leaf-next/.test(viewerSrc), true, 'Missing realistic page-turn transition styles');
+});
+
+test('two-page spread pagination helpers pair spreads and step boundaries cleanly', () => {
+  assert.deepEqual(getVisiblePagesForMode(1, 5, 'spread'), [1, 2]);
+  assert.deepEqual(getVisiblePagesForMode(2, 5, 'spread'), [1, 2]);
+  assert.deepEqual(getVisiblePagesForMode(3, 5, 'spread'), [3, 4]);
+  assert.deepEqual(getVisiblePagesForMode(5, 5, 'spread'), [5]);
+  assert.deepEqual(getVisiblePagesForMode(3, 5, 'single'), [3]);
+
+  assert.equal(stepReaderPage(1, 6, 'spread', 1), 3);
+  assert.equal(stepReaderPage(2, 6, 'spread', 1), 3);
+  assert.equal(stepReaderPage(3, 6, 'spread', -1), 1);
+  assert.equal(canStepReaderPage(1, 6, 'spread', -1), false);
+  assert.equal(canStepReaderPage(5, 6, 'spread', 1), false);
+  assert.equal(canStepReaderPage(3, 6, 'spread', 1), true);
 });

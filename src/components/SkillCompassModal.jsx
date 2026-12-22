@@ -516,6 +516,21 @@ export default function SkillCompassModal({ student, onClose, onUpdated }) {
 
   return (
     <div style={styles.overlay}>
+      <style>{`
+        @media (max-width: 860px) {
+          .skill-modal-profile-grid {
+            grid-template-columns: 1fr !important;
+          }
+          .skill-modal-three-col {
+            grid-template-columns: 1fr !important;
+          }
+        }
+        @media (max-width: 560px) {
+          .skill-modal-bio-box {
+            flex-direction: column !important;
+          }
+        }
+      `}</style>
       <div style={styles.modalCard}>
         
         {/* Toast Alert Banner */}
@@ -959,8 +974,8 @@ export default function SkillCompassModal({ student, onClose, onUpdated }) {
                       </div>
 
                       {/* Student Profile Card (IMAGE 1) */}
-                      <div style={styles.studentProfileGrid}>
-                        <div style={styles.studentBioBox}>
+                      <div style={styles.studentProfileGrid} className="skill-modal-profile-grid">
+                        <div style={styles.studentBioBox} className="skill-modal-bio-box">
                           <div style={styles.profileAvatarBox}>
                             {portfolio.studentPhoto ? (
                               <img src={portfolio.studentPhoto} alt={portfolio.studentName} style={styles.avatarPhoto} />
@@ -1023,7 +1038,7 @@ export default function SkillCompassModal({ student, onClose, onUpdated }) {
                       </div>
 
                       {/* Main Analytics Dashboard: 3 Columns (IMAGE 1) */}
-                      <div style={styles.dashboardThreeCol}>
+                      <div style={styles.dashboardThreeCol} className="skill-modal-three-col">
                         
                         {/* Column 1: Radar Spider Web Chart (IMAGE 1) */}
                         <div style={styles.colCard}>
@@ -2002,7 +2017,9 @@ const styles = {
     margin: '0 auto'
   },
   radarSvg: {
-    overflow: 'visible'
+    overflow: 'visible',
+    maxWidth: '100%',
+    height: 'auto'
   },
   legendRow: {
     display: 'flex',

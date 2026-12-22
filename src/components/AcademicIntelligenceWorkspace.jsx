@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   BookOpen, CheckCircle2, AlertTriangle, Upload, Download, Play, Pause,
   RefreshCw, XCircle, Layers, Users, Award, ShieldCheck, Edit3, FileText,
@@ -32,49 +32,78 @@ import {
 } from '../services/api';
 
 const panelStyle = {
-  background: 'rgba(10, 25, 47, 0.85)',
-  border: '1px solid rgba(56, 189, 248, 0.2)',
-  borderRadius: '14px',
-  padding: '20px',
-  color: '#e2e8f0'
+  background: '#ffffff',
+  border: '1px solid #e2e8f0',
+  borderRadius: '18px',
+  padding: '22px',
+  color: '#0f172a',
+  boxShadow: '0 10px 30px -12px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9)'
+};
+
+const fieldLabelStyle = {
+  display: 'block',
+  fontSize: '0.73rem',
+  fontWeight: 700,
+  letterSpacing: '0.03em',
+  textTransform: 'uppercase',
+  color: '#475569',
+  marginBottom: '6px'
 };
 
 const inputStyle = {
   width: '100%',
-  padding: '9px 12px',
-  borderRadius: '8px',
-  border: '1px solid rgba(148, 163, 184, 0.28)',
-  background: 'rgba(15, 23, 42, 0.8)',
-  color: '#f8fafc',
-  fontSize: '0.88rem'
+  padding: '10px 13px',
+  borderRadius: '10px',
+  border: '1px solid #cbd5e1',
+  background: '#f8fafc',
+  color: '#0f172a',
+  colorScheme: 'light',
+  fontSize: '0.86rem',
+  transition: 'border-color 0.2s ease, box-shadow 0.2s ease'
+};
+
+const uploadBoxStyle = {
+  padding: '14px 16px',
+  borderRadius: '12px',
+  border: '1px dashed rgba(14, 165, 233, 0.45)',
+  background: '#f0f9ff',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '8px'
 };
 
 const btnPrimary = {
   display: 'inline-flex',
   alignItems: 'center',
-  gap: '6px',
-  padding: '9px 16px',
-  borderRadius: '8px',
+  justifyContent: 'center',
+  gap: '7px',
+  padding: '10px 18px',
+  borderRadius: '10px',
   border: 'none',
-  background: 'linear-gradient(135deg, #0284c7, #0ea5e9)',
-  color: '#fff',
-  fontWeight: 600,
-  fontSize: '0.85rem',
-  cursor: 'pointer'
+  background: 'linear-gradient(135deg, #0284c7 0%, #4f46e5 100%)',
+  color: '#ffffff',
+  fontWeight: 700,
+  fontSize: '0.86rem',
+  cursor: 'pointer',
+  boxShadow: '0 8px 20px -6px rgba(37, 99, 235, 0.4)',
+  transition: 'all 0.2s ease'
 };
 
 const btnSecondary = {
   display: 'inline-flex',
   alignItems: 'center',
+  justifyContent: 'center',
   gap: '6px',
-  padding: '8px 14px',
-  borderRadius: '8px',
-  border: '1px solid rgba(148, 163, 184, 0.35)',
-  background: 'rgba(15, 23, 42, 0.65)',
-  color: '#e2e8f0',
-  fontWeight: 500,
-  fontSize: '0.82rem',
-  cursor: 'pointer'
+  padding: '9px 15px',
+  borderRadius: '10px',
+  border: '1px solid #cbd5e1',
+  background: '#ffffff',
+  color: '#1e293b',
+  fontWeight: 600,
+  fontSize: '0.83rem',
+  cursor: 'pointer',
+  boxShadow: '0 2px 6px rgba(15, 23, 42, 0.04)',
+  transition: 'all 0.2s ease'
 };
 
 /**
@@ -98,7 +127,7 @@ const btnSecondary = {
  * Side Effects  : Performs multiple academic intelligence API calls on mount/tab switches and manages polling interval timers
  * ============================================================================
  */
-export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledStudents = [] }) {
+export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledStudents = [], onUnderWorkAlert }) {
   const [stageTab, setStageTab] = useState('examinations');
   const [structure, setStructure] = useState({ school: {}, academic_years: [], classes: [], teachers: [] });
   const [examinations, setExaminations] = useState([]);
@@ -116,6 +145,15 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
   const [principalReport, setPrincipalReport] = useState(null);
   const [selectedStudentUuid, setSelectedStudentUuid] = useState('');
   const [studentReport, setStudentReport] = useState(null);
+  const selectedExamIdRef = useRef(selectedExamId);
+  const activeBatchIdRef = useRef(activeBatchId);
+  const selectedStudentUuidRef = useRef(selectedStudentUuid);
+
+  useEffect(() => {
+    selectedExamIdRef.current = selectedExamId;
+    activeBatchIdRef.current = activeBatchId;
+    selectedStudentUuidRef.current = selectedStudentUuid;
+  }, [selectedExamId, activeBatchId, selectedStudentUuid]);
 
   // Forms & modals
   const [qpFile, setQpFile] = useState(null);
@@ -194,6 +232,13 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
    * Side Effects  : Calls `getAcademicIntelStructureApi` and `listIntelExaminationsApi`; updates component state
    * ============================================================================
    */
+  const notifyUnderWork = (label) => {
+    notify('error', 'Assessment conduction is under work.');
+    if (typeof onUnderWorkAlert === 'function') {
+      onUnderWorkAlert(label);
+    }
+  };
+
   const loadBaseData = useCallback(async () => {
     try {
       const [sRes, eRes] = await Promise.all([
@@ -203,14 +248,14 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
       if (sRes?.success) setStructure(sRes);
       if (eRes?.success) {
         setExaminations(eRes.examinations || []);
-        if (!selectedExamId && eRes.examinations?.length > 0) {
+        if (!selectedExamIdRef.current && eRes.examinations?.length > 0) {
           setSelectedExamId(eRes.examinations[0].id);
         }
       }
     } catch (err) {
-      notify('error', err.message || 'Failed to load academic workspace');
+      notify('error', 'Assessment conduction is under work.');
     }
-  }, [selectedExamId]);
+  }, []);
 
   useEffect(() => {
     loadBaseData();
@@ -254,7 +299,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
         class_name: detail.examination.class_name || '',
         section_name: detail.examination.section_name || ''
       });
-      if (detail.batches?.length > 0 && !activeBatchId) {
+      if (detail.batches?.length > 0 && !activeBatchIdRef.current) {
         setActiveBatchId(detail.batches[0].id);
       }
 
@@ -268,7 +313,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
     } catch (err) {
       notify('error', err.message);
     }
-  }, [activeBatchId]);
+  }, []);
 
   useEffect(() => {
     if (selectedExamId) {
@@ -338,13 +383,13 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
     ]);
     if (cRes?.success) {
       setClassReport(cRes);
-      if (!selectedStudentUuid && cRes.student_summaries?.length > 0) {
+      if (!selectedStudentUuidRef.current && cRes.student_summaries?.length > 0) {
         setSelectedStudentUuid(cRes.student_summaries[0].student_uuid);
       }
     }
     if (tRes?.success) setTeacherReport(tRes);
     if (pRes?.success) setPrincipalReport(pRes);
-  }, [selectedStudentUuid]);
+  }, []);
 
   useEffect(() => {
     if (selectedExamId && (stageTab === 'class-teacher' || stageTab === 'principal' || stageTab === 'student-report')) {
@@ -379,30 +424,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
    */
   const handleCreateExam = async (e) => {
     e.preventDefault();
-    if (!qpFile) {
-      notify('error', 'Please attach the Question Paper document (PDF, DOCX, JPG, or PNG).');
-      return;
-    }
-    setBusy(true);
-    try {
-      const fd = new FormData();
-      fd.append('question_paper', qpFile);
-      if (syllabusFile) fd.append('syllabus', syllabusFile);
-      Object.entries(createHints).forEach(([k, v]) => {
-        if (String(v).trim() !== '') fd.append(k, String(v).trim());
-      });
-      const res = await createIntelExaminationApi(fd);
-      notify('success', `Examination created (${res.questions?.length || 0} questions extracted). Please verify metadata & marks.`);
-      setQpFile(null);
-      setSyllabusFile(null);
-      await loadBaseData();
-      setSelectedExamId(res.examination_id);
-      await loadSelectedExamData(res.examination_id);
-    } catch (err) {
-      notify('error', err.message);
-    } finally {
-      setBusy(false);
-    }
+    notifyUnderWork('Create Examination');
   };
 
   /**
@@ -421,27 +443,8 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
    * Side Effects  : Calls `verifyIntelExaminationApi`, `loadBaseData`, `loadSelectedExamData`, and `notify`
    * ============================================================================
    */
-  const handleVerifyExam = async (publish) => {
-    if (!selectedExamId || !editableExam) return;
-    setBusy(true);
-    try {
-      await verifyIntelExaminationApi(selectedExamId, {
-        ...editableExam,
-        maximum_marks: Number(editableExam.maximum_marks),
-        questions: (editableExam.questions || []).map((q) => ({
-          ...q,
-          allocated_marks: Number(q.allocated_marks)
-        })),
-        publish
-      });
-      notify('success', publish ? 'Examination verified & published.' : 'Examination verified.');
-      await loadBaseData();
-      await loadSelectedExamData(selectedExamId);
-    } catch (err) {
-      notify('error', err.message);
-    } finally {
-      setBusy(false);
-    }
+  const handleVerifyExam = async (_publish) => {
+    notifyUnderWork('Verify & Publish Examination');
   };
 
   /**
@@ -461,19 +464,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
    * ============================================================================
    */
   const handleUploadSyllabusMap = async () => {
-    if (!selectedExamId) return;
-    setBusy(true);
-    try {
-      const res = await mapExaminationTopicsApi(selectedExamId, syllabusFile);
-      setEditableMappings(res.mappings || []);
-      notify('success', 'Syllabus extracted and question-to-topic mappings generated from uploaded syllabus.');
-      setSyllabusFile(null);
-      await loadSelectedExamData(selectedExamId);
-    } catch (err) {
-      notify('error', err.message);
-    } finally {
-      setBusy(false);
-    }
+    notifyUnderWork('Syllabus Topic Mapping');
   };
 
   /**
@@ -493,17 +484,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
    * ============================================================================
    */
   const handleSaveMappings = async () => {
-    if (!selectedExamId) return;
-    setBusy(true);
-    try {
-      await verifyQuestionTopicMappingsApi(selectedExamId, editableMappings);
-      notify('success', 'Question-to-topic mappings verified cleanly.');
-      await loadSelectedExamData(selectedExamId);
-    } catch (err) {
-      notify('error', err.message);
-    } finally {
-      setBusy(false);
-    }
+    notifyUnderWork('Verify Question-to-Topic Mappings');
   };
 
   /**
@@ -523,17 +504,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
    * ============================================================================
    */
   const handleGenerateGrids = async () => {
-    if (!selectedExamId) return;
-    setBusy(true);
-    try {
-      const res = await generateStudentGridSheetsApi(selectedExamId, gridFilter);
-      notify('success', `Grid sheets ready: ${res.created} newly generated, ${res.reused} existing reused.`);
-      await loadSelectedExamData(selectedExamId);
-    } catch (err) {
-      notify('error', err.message);
-    } finally {
-      setBusy(false);
-    }
+    notifyUnderWork('Generate Student Grid Sheets');
   };
 
   /**
@@ -553,28 +524,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
    * ============================================================================
    */
   const handleBulkUpload = async () => {
-    if (!selectedExamId) return;
-    if (bulkGrids.length === 0 && bulkAnswers.length === 0 && bulkMarking.length === 0) {
-      notify('error', 'Select completed grid sheets, evaluated answer sheets, or marking scheme files.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const fd = new FormData();
-      bulkGrids.forEach((f) => fd.append('completed_grids', f));
-      bulkAnswers.forEach((f) => fd.append('answer_sheets', f));
-      bulkMarking.forEach((f) => fd.append('marking_scheme', f));
-      const res = await bulkUploadEvaluationsApi(selectedExamId, fd);
-      notify('success', `Processed ${res.evaluations?.length || 0} completed grids and ${res.answer_sheets?.length || 0} answer sheets.`);
-      setBulkGrids([]);
-      setBulkAnswers([]);
-      setBulkMarking([]);
-      await loadSelectedExamData(selectedExamId);
-    } catch (err) {
-      notify('error', err.message);
-    } finally {
-      setBusy(false);
-    }
+    notifyUnderWork('Bulk Upload Completed Grids & Answer Sheets');
   };
 
   /**
@@ -594,19 +544,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
    * ============================================================================
    */
   const handleStartBatch = async () => {
-    if (!selectedExamId) return;
-    setBusy(true);
-    try {
-      const res = await startAnalysisBatchApi(selectedExamId);
-      setActiveBatchId(res.batch_id);
-      setStageTab('queue');
-      notify('success', `Batch ${res.batch_id} started (${res.total_jobs} verified students, max ${res.max_concurrent_jobs} concurrent jobs).`);
-      await refreshBatchStatus(res.batch_id);
-    } catch (err) {
-      notify('error', err.message);
-    } finally {
-      setBusy(false);
-    }
+    notifyUnderWork('Start 9-Layer Claude Analysis Batch');
   };
 
   /**
@@ -626,17 +564,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
    * ============================================================================
    */
   const handleBatchControl = async (action) => {
-    if (!activeBatchId) return;
-    setBusy(true);
-    try {
-      await controlBatchApi(activeBatchId, action);
-      notify('success', `Batch action "${action}" applied cleanly.`);
-      await refreshBatchStatus(activeBatchId);
-    } catch (err) {
-      notify('error', err.message);
-    } finally {
-      setBusy(false);
-    }
+    notifyUnderWork(`Batch Control (${action})`);
   };
 
   /**
@@ -656,54 +584,62 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
    * ============================================================================
    */
   const handleSaveManualCorrection = async () => {
-    if (!correctModalEval || !correctReason.trim()) {
-      notify('error', 'Audit reason is mandatory for manual evaluation corrections.');
-      return;
-    }
-    setBusy(true);
-    try {
-      await manualCorrectEvaluationApi(correctModalEval.id, {
-        student_uuid: correctStudentUuid,
-        rows: correctRows.map((r) => ({
-          question_number: r.question_number,
-          allocated_marks: Number(r.allocated_marks),
-          actual_marks: Number(r.actual_marks)
-        })),
-        reason: correctReason.trim()
-      });
-      setCorrectModalEval(null);
-      setCorrectReason('');
-      notify('success', 'Correction saved & audited. Record re-verified.');
-      await loadSelectedExamData(selectedExamId);
-    } catch (err) {
-      notify('error', err.message);
-    } finally {
-      setBusy(false);
-    }
+    notifyUnderWork('Save Audited Manual Correction');
   };
 
   const syllabusTopicsList = (examDetail?.syllabus?.chapters || []).flatMap((ch) => ch.topics || []);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+      <style>{`
+        .ai-intel-input:focus {
+          outline: none;
+          border-color: #0284c7 !important;
+          background: #ffffff !important;
+          box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.16);
+        }
+        .ai-intel-tab {
+          transition: all 0.2s ease;
+        }
+        .ai-intel-tab:hover {
+          background: #eef2ff !important;
+          color: #1e293b !important;
+        }
+      `}</style>
       {/* Header & School Context */}
-      <div style={{ ...panelStyle, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+      <div
+        style={{
+          ...panelStyle,
+          background: 'linear-gradient(135deg, #ffffff 0%, #f0f9ff 58%, #eef2ff 100%)',
+          border: '1px solid #dbeafe',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '14px'
+        }}
+      >
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Sparkles size={20} color="#38bdf8" />
-            <h2 style={{ margin: 0, fontSize: '1.25rem', color: '#f8fafc' }}>
-              Academic Assessment & AI Learning Intelligence Platform
-            </h2>
+            <div style={{ width: 38, height: 38, borderRadius: '11px', background: 'linear-gradient(135deg, #0ea5e9, #4f46e5)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 8px 18px -6px rgba(37, 99, 235, 0.45)' }}>
+              <Sparkles size={18} color="#ffffff" />
+            </div>
+            <div>
+              <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800, color: '#0f172a', letterSpacing: '-0.01em' }}>
+                Academic Assessment &amp; AI Learning Intelligence Platform
+              </h2>
+              <p style={{ margin: '2px 0 0', fontSize: '0.82rem', color: '#475569' }}>
+                School: <strong style={{ color: '#0f172a' }}>{structure.school?.school_name || schoolProfile?.schoolName || 'Partner School'}</strong>
+                {' • '}Code: <code style={{ color: '#0284c7', background: '#e0f2fe', padding: '1px 6px', borderRadius: '5px', fontWeight: 700 }}>{structure.school?.school_code || schoolProfile?.schoolCode || 'AUTO'}</code>
+                {' • '}Registered Students: <strong style={{ color: '#059669' }}>{enrolledStudents.length}</strong>
+              </p>
+            </div>
           </div>
-          <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: '#94a3b8' }}>
-            School: <strong style={{ color: '#e2e8f0' }}>{structure.school?.school_name || schoolProfile?.schoolName || 'Partner School'}</strong>
-            {' • '}Code: <code style={{ color: '#38bdf8' }}>{structure.school?.school_code || schoolProfile?.schoolCode || 'AUTO'}</code>
-            {' • '}Registered Students: <strong style={{ color: '#34d399' }}>{enrolledStudents.length}</strong>
-          </p>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <select
+            className="ai-intel-input"
             value={selectedExamId}
             onChange={(e) => setSelectedExamId(e.target.value)}
             style={{ ...inputStyle, width: '250px' }}
@@ -716,12 +652,31 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
             ))}
           </select>
           <button type="button" style={btnSecondary} onClick={() => setShowSetupBar((s) => !s)}>
-            <Plus size={15} /> School Structure
+            <Plus size={15} color="#0284c7" /> School Structure
           </button>
-          <button type="button" style={btnSecondary} onClick={loadBaseData}>
+          <button type="button" style={btnSecondary} onClick={() => notifyUnderWork('Refresh Examination Workspace')}>
             <RefreshCw size={14} /> Refresh
           </button>
         </div>
+      </div>
+
+      <div
+        role="alert"
+        style={{
+          padding: '12px 16px',
+          borderRadius: '12px',
+          background: '#fffbeb',
+          border: '1px solid #fde68a',
+          color: '#92400e',
+          fontWeight: 700,
+          fontSize: '0.86rem',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '10px'
+        }}
+      >
+        <AlertTriangle size={17} color="#d97706" />
+        <span>Assessment conduction is under work. API actions under AI Learning Intelligence Platform are temporarily paused.</span>
       </div>
 
       {/* Notifications */}
@@ -729,9 +684,10 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
         <div style={{
           padding: '12px 16px',
           borderRadius: '10px',
-          background: banner.type === 'error' ? 'rgba(239, 68, 68, 0.16)' : 'rgba(16, 185, 129, 0.16)',
-          border: `1px solid ${banner.type === 'error' ? '#ef4444' : '#10b981'}`,
-          color: banner.type === 'error' ? '#fecaca' : '#a7f3d0',
+          background: banner.type === 'error' ? '#fef2f2' : '#ecfdf5',
+          border: `1px solid ${banner.type === 'error' ? '#fca5a5' : '#6ee7b7'}`,
+          color: banner.type === 'error' ? '#991b1b' : '#065f46',
+          fontWeight: 600,
           fontSize: '0.88rem'
         }}>
           {banner.text}
@@ -740,74 +696,66 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
 
       {/* Collapsible Stage 1 School Structure Setup */}
       {showSetupBar && (
-        <div style={{ ...panelStyle, borderColor: 'rgba(16, 185, 129, 0.35)' }}>
-          <h3 style={{ margin: '0 0 12px', fontSize: '1rem', color: '#34d399' }}>
+        <div style={{ ...panelStyle, borderColor: '#a7f3d0', background: 'linear-gradient(155deg, #ffffff 0%, #f0fdf4 100%)' }}>
+          <h3 style={{ margin: '0 0 12px', fontSize: '1rem', color: '#059669' }}>
             Stage 1: School Academic Structure (Years, Classes, Sections & Teachers)
           </h3>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '14px' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <label style={{ fontSize: '0.8rem', color: '#94a3b8' }}>Add Academic Year</label>
+              <label style={{ fontSize: '0.8rem', fontWeight: 600, color: '#334155' }}>Add Academic Year</label>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <input style={inputStyle} value={newYearLabel} onChange={(e) => setNewYearLabel(e.target.value)} placeholder="e.g. 2026-27" />
-                <button type="button" style={btnSecondary} onClick={async () => {
-                  await createAcademicYearApi({ year_label: newYearLabel });
-                  await loadBaseData();
-                  notify('success', 'Academic year saved.');
-                }}>Add</button>
+                <button type="button" style={btnSecondary} onClick={() => notifyUnderWork('Add Academic Year')}>Add</button>
               </div>
-              <small style={{ color: '#94a3b8' }}>Active: {(structure.academic_years || []).map((y) => y.year_label).join(', ') || 'None yet'}</small>
+              <small style={{ color: '#64748b' }}>Active: {(structure.academic_years || []).map((y) => y.year_label).join(', ') || 'None yet'}</small>
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <label style={{ fontSize: '0.8rem', color: '#94a3b8' }}>Add Class & Sections</label>
+              <label style={{ fontSize: '0.8rem', fontWeight: 600, color: '#334155' }}>Add Class & Sections</label>
               <div style={{ display: 'flex', gap: '6px' }}>
                 <input style={inputStyle} value={newClassName} onChange={(e) => setNewClassName(e.target.value)} placeholder="Class 6" />
                 <input style={inputStyle} value={newSectionsCsv} onChange={(e) => setNewSectionsCsv(e.target.value)} placeholder="A, B" />
-                <button type="button" style={btnSecondary} onClick={async () => {
-                  if (!newClassName.trim()) return;
-                  await createSchoolClassApi({
-                    class_name: newClassName,
-                    sections: newSectionsCsv.split(',').map((s) => s.trim()).filter(Boolean)
-                  });
-                  setNewClassName('');
-                  await loadBaseData();
-                  notify('success', 'Class & sections added.');
-                }}>Add</button>
+                <button type="button" style={btnSecondary} onClick={() => notifyUnderWork('Add Class & Sections')}>Add</button>
               </div>
-              <small style={{ color: '#94a3b8' }}>
+              <small style={{ color: '#64748b' }}>
                 Classes: {(structure.classes || []).map((c) => `${c.class_name}(${(c.sections || []).map((s) => s.section_name).join('/')})`).join(', ') || 'None'}
               </small>
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <label style={{ fontSize: '0.8rem', color: '#94a3b8' }}>Add Subject Teacher</label>
+              <label style={{ fontSize: '0.8rem', fontWeight: 600, color: '#334155' }}>Add Subject Teacher</label>
               <div style={{ display: 'flex', gap: '6px' }}>
                 <input style={inputStyle} value={newTeacherName} onChange={(e) => setNewTeacherName(e.target.value)} placeholder="Teacher Name" />
                 <input style={inputStyle} value={newTeacherSubject} onChange={(e) => setNewTeacherSubject(e.target.value)} placeholder="Mathematics" />
-                <button type="button" style={btnSecondary} onClick={async () => {
-                  if (!newTeacherName.trim()) return;
-                  await createSchoolTeacherApi({ name: newTeacherName, subject_specialization: newTeacherSubject });
-                  setNewTeacherName('');
-                  await loadBaseData();
-                  notify('success', 'Teacher added.');
-                }}>Add</button>
+                <button type="button" style={btnSecondary} onClick={() => notifyUnderWork('Add Subject Teacher')}>Add</button>
               </div>
-              <small style={{ color: '#94a3b8' }}>Teachers: {(structure.teachers || []).length}</small>
+              <small style={{ color: '#64748b' }}>Teachers: {(structure.teachers || []).length}</small>
             </div>
           </div>
         </div>
       )}
 
       {/* Stage Switcher Navigation */}
-      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+      <div
+        style={{
+          display: 'flex',
+          gap: '6px',
+          flexWrap: 'wrap',
+          padding: '6px',
+          borderRadius: '14px',
+          background: '#f8fafc',
+          border: '1px solid #e2e8f0',
+          boxShadow: '0 4px 12px rgba(15, 23, 42, 0.04)'
+        }}
+      >
         {[
-          { id: 'examinations', label: '1-3. Exam & Syllabus Mapping', icon: BookOpen },
-          { id: 'grids', label: '4. Student Grid Sheets', icon: FileText },
-          { id: 'uploads', label: '5-8. Bulk Upload & Verification', icon: Upload },
-          { id: 'queue', label: '9. AI Batch Queue & Layers', icon: Layers },
-          { id: 'class-teacher', label: 'Class & Teacher Intelligence', icon: BarChart3 },
+          { id: 'examinations', label: '1–3. Exam & Syllabus', icon: BookOpen },
+          { id: 'grids', label: '4. Grid Sheets', icon: FileText },
+          { id: 'uploads', label: '5–8. Bulk Upload & Verify', icon: Upload },
+          { id: 'queue', label: '9. AI Batch Queue', icon: Layers },
+          { id: 'class-teacher', label: 'Class & Teacher Insights', icon: BarChart3 },
           { id: 'principal', label: 'Principal Overview', icon: ShieldCheck },
-          { id: 'student-report', label: 'Student Deep Report', icon: GraduationCap }
+          { id: 'student-report', label: 'Student Report', icon: GraduationCap }
         ].map((tab) => {
           const Icon = tab.icon;
           const active = stageTab === tab.id;
@@ -815,22 +763,24 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
             <button
               key={tab.id}
               type="button"
+              className="ai-intel-tab"
               onClick={() => setStageTab(tab.id)}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '6px',
-                padding: '9px 14px',
+                gap: '7px',
+                padding: '9px 13px',
                 borderRadius: '10px',
-                border: active ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.2)',
-                background: active ? 'rgba(14, 165, 233, 0.22)' : 'rgba(15, 23, 42, 0.65)',
-                color: active ? '#f8fafc' : '#94a3b8',
-                fontWeight: active ? 600 : 500,
-                fontSize: '0.82rem',
-                cursor: 'pointer'
+                border: active ? '1px solid #c7d2fe' : '1px solid transparent',
+                background: active ? 'linear-gradient(135deg, #2563eb, #4f46e5)' : 'transparent',
+                color: active ? '#ffffff' : '#475569',
+                fontWeight: active ? 700 : 600,
+                fontSize: '0.81rem',
+                cursor: 'pointer',
+                boxShadow: active ? '0 6px 14px -4px rgba(37, 99, 235, 0.35)' : 'none'
               }}
             >
-              <Icon size={15} /> {tab.label}
+              <Icon size={14} color={active ? '#ffffff' : '#64748b'} /> {tab.label}
             </button>
           );
         })}
@@ -840,34 +790,64 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
       {stageTab === 'examinations' && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '16px' }}>
           <form onSubmit={handleCreateExam} style={panelStyle}>
-            <h3 style={{ margin: '0 0 12px', fontSize: '1.05rem', color: '#38bdf8' }}>
-              Stage 2: Create Examination (Upload Question Paper & Syllabus)
-            </h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px', marginBottom: '12px' }}>
-              <input style={inputStyle} placeholder="Academic Year (e.g. 2026-27)" value={createHints.academic_year} onChange={(e) => setCreateHints({ ...createHints, academic_year: e.target.value })} />
-              <input style={inputStyle} placeholder="Class (auto-detected if blank)" value={createHints.class_name} onChange={(e) => setCreateHints({ ...createHints, class_name: e.target.value })} />
-              <input style={inputStyle} placeholder="Section (e.g. A)" value={createHints.section_name} onChange={(e) => setCreateHints({ ...createHints, section_name: e.target.value })} />
-              <input style={inputStyle} placeholder="Exam Name (auto-detected if blank)" value={createHints.examination_name} onChange={(e) => setCreateHints({ ...createHints, examination_name: e.target.value })} />
-              <input style={inputStyle} placeholder="Subject (auto-detected if blank)" value={createHints.subject_name} onChange={(e) => setCreateHints({ ...createHints, subject_name: e.target.value })} />
-              <input style={inputStyle} type="number" step="0.5" placeholder="Max Marks (auto if blank)" value={createHints.maximum_marks} onChange={(e) => setCreateHints({ ...createHints, maximum_marks: e.target.value })} />
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px', marginBottom: '14px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '16px', paddingBottom: '12px', borderBottom: '1px solid #e2e8f0' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '6px', color: '#cbd5e1' }}>
-                  Question Paper (PDF, DOCX, JPG, PNG) *
-                </label>
-                <input type="file" accept=".pdf,.docx,.doc,.jpg,.jpeg,.png" onChange={(e) => setQpFile(e.target.files?.[0] || null)} />
+                <h3 style={{ margin: 0, fontSize: '1.06rem', fontWeight: 700, color: '#0f172a' }}>
+                  Stage 2: Create Examination
+                </h3>
+                <p style={{ margin: '3px 0 0', fontSize: '0.8rem', color: '#64748b' }}>
+                  Upload a Question Paper &amp; Syllabus to extract questions, verify marks, and generate topic-mapped grids.
+                </p>
+              </div>
+              <span style={{ padding: '4px 10px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 700, background: '#e0f2fe', color: '#0369a1', border: '1px solid #bae6fd' }}>
+                PDF • DOCX • JPG • PNG
+              </span>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px', marginBottom: '16px' }}>
+              <div>
+                <label style={fieldLabelStyle}>Academic Year</label>
+                <input className="ai-intel-input" style={inputStyle} placeholder="e.g. 2026-27" value={createHints.academic_year} onChange={(e) => setCreateHints({ ...createHints, academic_year: e.target.value })} />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '6px', color: '#cbd5e1' }}>
-                  Syllabus / Topics Document (PDF, DOCX, JPG, PNG)
+                <label style={fieldLabelStyle}>Class</label>
+                <input className="ai-intel-input" style={inputStyle} placeholder="Auto-detected if blank" value={createHints.class_name} onChange={(e) => setCreateHints({ ...createHints, class_name: e.target.value })} />
+              </div>
+              <div>
+                <label style={fieldLabelStyle}>Section</label>
+                <input className="ai-intel-input" style={inputStyle} placeholder="e.g. A (optional)" value={createHints.section_name} onChange={(e) => setCreateHints({ ...createHints, section_name: e.target.value })} />
+              </div>
+              <div>
+                <label style={fieldLabelStyle}>Examination Name</label>
+                <input className="ai-intel-input" style={inputStyle} placeholder="Auto-detected if blank" value={createHints.examination_name} onChange={(e) => setCreateHints({ ...createHints, examination_name: e.target.value })} />
+              </div>
+              <div>
+                <label style={fieldLabelStyle}>Subject</label>
+                <input className="ai-intel-input" style={inputStyle} placeholder="Auto-detected if blank" value={createHints.subject_name} onChange={(e) => setCreateHints({ ...createHints, subject_name: e.target.value })} />
+              </div>
+              <div>
+                <label style={fieldLabelStyle}>Maximum Marks</label>
+                <input className="ai-intel-input" style={inputStyle} type="number" step="0.5" placeholder="Auto-calculated if blank" value={createHints.maximum_marks} onChange={(e) => setCreateHints({ ...createHints, maximum_marks: e.target.value })} />
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 250px), 1fr))', gap: '14px', marginBottom: '16px' }}>
+              <div style={uploadBoxStyle}>
+                <label style={{ fontSize: '0.82rem', fontWeight: 600, color: '#0f172a' }}>
+                  Question Paper (PDF, DOCX, JPG, PNG) <span style={{ color: '#0284c7' }}>*</span>
                 </label>
-                <input type="file" accept=".pdf,.docx,.doc,.jpg,.jpeg,.png" onChange={(e) => setSyllabusFile(e.target.files?.[0] || null)} />
+                <input type="file" accept=".pdf,.docx,.doc,.jpg,.jpeg,.png" onChange={(e) => setQpFile(e.target.files?.[0] || null)} style={{ color: '#334155', fontSize: '0.82rem', colorScheme: 'light', maxWidth: '100%' }} />
+              </div>
+              <div style={{ ...uploadBoxStyle, borderColor: '#cbd5e1', background: '#f8fafc' }}>
+                <label style={{ fontSize: '0.82rem', fontWeight: 600, color: '#0f172a' }}>
+                  Syllabus / Topics Document (Optional)
+                </label>
+                <input type="file" accept=".pdf,.docx,.doc,.jpg,.jpeg,.png" onChange={(e) => setSyllabusFile(e.target.files?.[0] || null)} style={{ color: '#334155', fontSize: '0.82rem', colorScheme: 'light', maxWidth: '100%' }} />
               </div>
             </div>
             <button type="submit" style={btnPrimary} disabled={busy}>
               {busy ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />}
-              Extract & Create Examination
+              Extract &amp; Create Examination
             </button>
           </form>
 
@@ -879,7 +859,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
                     Verify Extracted Questions ({examDetail.examination.status})
                   </h3>
                   {(examDetail.examination.missing_fields?.length > 0 || examDetail.examination.ambiguities?.length > 0) && (
-                    <p style={{ margin: '6px 0 0', color: '#fbbf24', fontSize: '0.82rem' }}>
+                    <p style={{ margin: '6px 0 0', color: '#b45309', fontSize: '0.82rem', fontWeight: 600 }}>
                       <AlertTriangle size={14} style={{ display: 'inline', marginRight: 4 }} />
                       Needs Confirmation: {[...(examDetail.examination.missing_fields || []), ...(examDetail.examination.ambiguities || [])].join(' | ')}
                     </p>
@@ -907,7 +887,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
               <div style={{ overflowX: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
                   <thead>
-                    <tr style={{ borderBottom: '1px solid rgba(148,163,184,0.2)', textAlign: 'left', color: '#94a3b8' }}>
+                    <tr style={{ borderBottom: '1px solid #e2e8f0', background: '#f8fafc', textAlign: 'left', color: '#475569' }}>
                       <th style={{ padding: '8px' }}>Sec</th>
                       <th style={{ padding: '8px' }}>Q No</th>
                       <th style={{ padding: '8px' }}>Sub</th>
@@ -917,7 +897,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
                   </thead>
                   <tbody>
                     {(editableExam.questions || []).map((q, idx) => (
-                      <tr key={q.id || idx} style={{ borderBottom: '1px solid rgba(148,163,184,0.1)' }}>
+                      <tr key={q.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         <td style={{ padding: '6px' }}>
                           <input style={inputStyle} value={q.section_no} onChange={(e) => {
                             const next = [...editableExam.questions];
@@ -960,11 +940,11 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
               </div>
 
               {/* Stage 3: Question-to-Topic Syllabus Mapping */}
-              <div style={{ marginTop: '20px', borderTop: '1px solid rgba(148,163,184,0.2)', paddingTop: '16px' }}>
+              <div style={{ marginTop: '20px', borderTop: '1px solid #e2e8f0', paddingTop: '16px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
-                  <h4 style={{ margin: 0, color: '#38bdf8' }}>Stage 3: Syllabus Hierarchy & Question-to-Topic Mapping</h4>
+                  <h4 style={{ margin: 0, color: '#0284c7' }}>Stage 3: Syllabus Hierarchy & Question-to-Topic Mapping</h4>
                   <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                    <input type="file" accept=".pdf,.docx,.doc,.jpg,.jpeg,.png" onChange={(e) => setSyllabusFile(e.target.files?.[0] || null)} />
+                    <input type="file" accept=".pdf,.docx,.doc,.jpg,.jpeg,.png" onChange={(e) => setSyllabusFile(e.target.files?.[0] || null)} style={{ color: '#334155', fontSize: '0.82rem', colorScheme: 'light' }} />
                     <button type="button" style={btnSecondary} disabled={busy} onClick={handleUploadSyllabusMap}>
                       Run Syllabus Topic Mapping
                     </button>
@@ -980,7 +960,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
                   <div style={{ overflowX: 'auto' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.83rem' }}>
                       <thead>
-                        <tr style={{ borderBottom: '1px solid rgba(148,163,184,0.2)', textAlign: 'left', color: '#94a3b8' }}>
+                        <tr style={{ borderBottom: '1px solid #e2e8f0', background: '#f8fafc', textAlign: 'left', color: '#475569' }}>
                           <th style={{ padding: '8px' }}>Question</th>
                           <th style={{ padding: '8px' }}>Syllabus Topic</th>
                           <th style={{ padding: '8px' }}>Subtopic / Learning Objective</th>
@@ -989,7 +969,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
                       </thead>
                       <tbody>
                         {editableMappings.map((m, idx) => (
-                          <tr key={m.id || idx} style={{ borderBottom: '1px solid rgba(148,163,184,0.1)' }}>
+                          <tr key={m.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
                             <td style={{ padding: '8px', fontWeight: 600 }}>
                               {m.question_number}{m.subquestion_number ? `(${m.subquestion_number})` : ''} ({m.allocated_marks}m)
                             </td>
@@ -1015,7 +995,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
                                 ))}
                               </select>
                             </td>
-                            <td style={{ padding: '8px', color: '#cbd5e1' }}>
+                            <td style={{ padding: '8px', color: '#475569' }}>
                               {m.subtopic_name || m.learning_objective || 'Curriculum Objective'}
                             </td>
                             <td style={{ padding: '8px' }}>
@@ -1023,8 +1003,9 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
                                 padding: '3px 8px',
                                 borderRadius: '6px',
                                 fontSize: '0.75rem',
-                                background: m.mapping_status === 'REVIEW_REQUIRED' ? 'rgba(245, 158, 11, 0.2)' : 'rgba(16, 185, 129, 0.2)',
-                                color: m.mapping_status === 'REVIEW_REQUIRED' ? '#fbbf24' : '#34d399'
+                                fontWeight: 700,
+                                background: m.mapping_status === 'REVIEW_REQUIRED' ? '#fef3c7' : '#d1fae5',
+                                color: m.mapping_status === 'REVIEW_REQUIRED' ? '#b45309' : '#065f46'
                               }}>
                                 {m.mapping_status}
                               </span>
@@ -1035,7 +1016,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
                     </table>
                   </div>
                 ) : (
-                  <p style={{ fontSize: '0.84rem', color: '#94a3b8' }}>Upload a syllabus document to populate topics and map every exam question.</p>
+                  <p style={{ fontSize: '0.84rem', color: '#64748b' }}>Upload a syllabus document to populate topics and map every exam question.</p>
                 )}
               </div>
             </div>
@@ -1047,7 +1028,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
       {stageTab === 'grids' && (
         <div style={panelStyle}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '14px' }}>
-            <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#38bdf8' }}>
+            <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#0284c7' }}>
               Stage 4: Individual Student Grid Sheets ({grids.length})
             </h3>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -1076,7 +1057,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
               <thead>
-                <tr style={{ borderBottom: '1px solid rgba(148,163,184,0.2)', textAlign: 'left', color: '#94a3b8' }}>
+                <tr style={{ borderBottom: '1px solid #e2e8f0', background: '#f8fafc', textAlign: 'left', color: '#475569' }}>
                   <th style={{ padding: '8px' }}>Grid ID</th>
                   <th style={{ padding: '8px' }}>Roll No</th>
                   <th style={{ padding: '8px' }}>Student Name</th>
@@ -1087,8 +1068,8 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
               </thead>
               <tbody>
                 {grids.map((g) => (
-                  <tr key={g.id} style={{ borderBottom: '1px solid rgba(148,163,184,0.1)' }}>
-                    <td style={{ padding: '8px', fontFamily: 'monospace', color: '#38bdf8' }}>{g.id}</td>
+                  <tr key={g.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <td style={{ padding: '8px', fontFamily: 'monospace', color: '#0284c7', fontWeight: 700 }}>{g.id}</td>
                     <td style={{ padding: '8px', fontFamily: 'monospace' }}>{g.student_roll_number}</td>
                     <td style={{ padding: '8px', fontWeight: 600 }}>{g.student_name}</td>
                     <td style={{ padding: '8px' }}>{g.class_name} {g.section_name}</td>
@@ -1110,21 +1091,21 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
       {stageTab === 'uploads' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={panelStyle}>
-            <h3 style={{ margin: '0 0 12px', fontSize: '1.05rem', color: '#38bdf8' }}>
+            <h3 style={{ margin: '0 0 12px', fontSize: '1.05rem', color: '#0284c7' }}>
               Stages 6–8: Bulk Upload Completed Grids & Evaluated Answer Sheets
             </h3>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px', marginBottom: '14px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '6px' }}>Completed Grid Sheets (XLSX, PDF, PNG, JPG, ZIP)</label>
-                <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.xlsx,.zip" onChange={(e) => setBulkGrids(Array.from(e.target.files || []))} />
+              <div style={uploadBoxStyle}>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#0f172a', marginBottom: '6px' }}>Completed Grid Sheets (XLSX, PDF, PNG, JPG, ZIP)</label>
+                <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.xlsx,.zip" onChange={(e) => setBulkGrids(Array.from(e.target.files || []))} style={{ color: '#334155', fontSize: '0.8rem', colorScheme: 'light' }} />
               </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '6px' }}>Evaluated Student Answer Sheets (PDF, PNG, JPG, DOCX, ZIP)</label>
-                <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.docx,.doc,.zip" onChange={(e) => setBulkAnswers(Array.from(e.target.files || []))} />
+              <div style={uploadBoxStyle}>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#0f172a', marginBottom: '6px' }}>Evaluated Student Answer Sheets (PDF, PNG, JPG, DOCX, ZIP)</label>
+                <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.docx,.doc,.zip" onChange={(e) => setBulkAnswers(Array.from(e.target.files || []))} style={{ color: '#334155', fontSize: '0.8rem', colorScheme: 'light' }} />
               </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '6px' }}>Optional Marking Scheme / Model Answers</label>
-                <input type="file" multiple accept=".pdf,.docx,.doc,.png,.jpg,.jpeg,.txt" onChange={(e) => setBulkMarking(Array.from(e.target.files || []))} />
+              <div style={{ ...uploadBoxStyle, borderColor: '#cbd5e1', background: '#f8fafc' }}>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#0f172a', marginBottom: '6px' }}>Optional Marking Scheme / Model Answers</label>
+                <input type="file" multiple accept=".pdf,.docx,.doc,.png,.jpg,.jpeg,.txt" onChange={(e) => setBulkMarking(Array.from(e.target.files || []))} style={{ color: '#334155', fontSize: '0.8rem', colorScheme: 'light' }} />
               </div>
             </div>
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
@@ -1142,7 +1123,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.83rem' }}>
                 <thead>
-                  <tr style={{ borderBottom: '1px solid rgba(148,163,184,0.2)', textAlign: 'left', color: '#94a3b8' }}>
+                  <tr style={{ borderBottom: '1px solid #e2e8f0', background: '#f8fafc', textAlign: 'left', color: '#475569' }}>
                     <th style={{ padding: '8px' }}>Roll No</th>
                     <th style={{ padding: '8px' }}>Student</th>
                     <th style={{ padding: '8px' }}>Grid ID</th>
@@ -1154,12 +1135,12 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
                 </thead>
                 <tbody>
                   {evaluations.map((ev) => (
-                    <tr key={ev.id} style={{ borderBottom: '1px solid rgba(148,163,184,0.1)' }}>
+                    <tr key={ev.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                       <td style={{ padding: '8px', fontFamily: 'monospace' }}>{ev.student_roll_number || '—'}</td>
                       <td style={{ padding: '8px', fontWeight: 600 }}>{ev.student_name || 'Unmatched'}</td>
                       <td style={{ padding: '8px', fontFamily: 'monospace' }}>{ev.grid_sheet_id || '—'}</td>
                       <td style={{ padding: '8px' }}>{ev.total_actual_marks} / {ev.total_allocated_marks} ({ev.percentage}%)</td>
-                      <td style={{ padding: '8px', color: '#fbbf24', maxWidth: '280px' }}>
+                      <td style={{ padding: '8px', color: '#b45309', maxWidth: '280px' }}>
                         {[...(ev.mismatch_flags || []), ...(ev.validation_errors || [])].join('; ') || 'Clean'}
                       </td>
                       <td style={{ padding: '8px' }}>
@@ -1167,8 +1148,9 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
                           padding: '3px 8px',
                           borderRadius: '6px',
                           fontSize: '0.75rem',
-                          background: ev.status === 'VERIFIED' ? 'rgba(16,185,129,0.2)' : 'rgba(245,158,11,0.2)',
-                          color: ev.status === 'VERIFIED' ? '#34d399' : '#fbbf24'
+                          fontWeight: 700,
+                          background: ev.status === 'VERIFIED' ? '#d1fae5' : '#fef3c7',
+                          color: ev.status === 'VERIFIED' ? '#065f46' : '#b45309'
                         }}>{ev.status}</span>
                       </td>
                       <td style={{ padding: '8px' }}>
@@ -1195,11 +1177,11 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
         <div style={panelStyle}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#38bdf8' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#0284c7' }}>
                 Persistent Evaluation Queue & 9-Layer Claude Orchestrator
               </h3>
               {batchData?.batch && (
-                <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: '#94a3b8' }}>
+                <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: '#64748b' }}>
                   Batch: <code>{batchData.batch.id}</code> • Status: <strong>{batchData.batch.status}</strong> •
                   Class Analysis: <strong>{batchData.batch.class_analysis_status}</strong> •
                   Completed: {batchData.batch.completed_jobs}/{batchData.batch.total_jobs} (Max Concurrent: {batchData.batch.max_concurrent_jobs})
@@ -1218,8 +1200,8 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
 
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.83rem' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid rgba(148,163,184,0.2)', textAlign: 'left', color: '#94a3b8' }}>
+            <thead>
+                <tr style={{ borderBottom: '1px solid #e2e8f0', background: '#f8fafc', textAlign: 'left', color: '#475569' }}>
                   <th style={{ padding: '8px' }}>Roll No</th>
                   <th style={{ padding: '8px' }}>Student</th>
                   <th style={{ padding: '8px' }}>Status</th>
@@ -1230,13 +1212,13 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
               </thead>
               <tbody>
                 {(batchData?.jobs || []).map((j) => (
-                  <tr key={j.job_id} style={{ borderBottom: '1px solid rgba(148,163,184,0.1)' }}>
+                  <tr key={j.job_id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                     <td style={{ padding: '8px', fontFamily: 'monospace' }}>{j.student_roll_number}</td>
                     <td style={{ padding: '8px', fontWeight: 600 }}>{j.student_name}</td>
                     <td style={{ padding: '8px' }}>{j.status}</td>
                     <td style={{ padding: '8px' }}>Layer {j.completed_layers || 0} / 9</td>
                     <td style={{ padding: '8px' }}>{j.attempt_count}</td>
-                    <td style={{ padding: '8px', color: '#fca5a5' }}>{j.last_error || '—'}</td>
+                    <td style={{ padding: '8px', color: '#dc2626' }}>{j.last_error || '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1250,45 +1232,45 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {classReport ? (
             <div style={panelStyle}>
-              <h3 style={{ margin: '0 0 12px', color: '#38bdf8' }}>
+              <h3 style={{ margin: '0 0 12px', color: '#0284c7' }}>
                 Class Intelligence ({classReport.class_name} {classReport.section_name} • {classReport.subject_name})
               </h3>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', marginBottom: '16px' }}>
-                <div style={{ padding: '12px', background: 'rgba(15,23,42,0.7)', borderRadius: '10px' }}>
-                  <small style={{ color: '#94a3b8' }}>Evaluated Students</small>
-                  <div style={{ fontSize: '1.4rem', fontWeight: 700 }}>{classReport.students_evaluated}</div>
+                <div style={{ padding: '12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px' }}>
+                  <small style={{ color: '#64748b' }}>Evaluated Students</small>
+                  <div style={{ fontSize: '1.4rem', fontWeight: 700, color: '#0f172a' }}>{classReport.students_evaluated}</div>
                 </div>
-                <div style={{ padding: '12px', background: 'rgba(15,23,42,0.7)', borderRadius: '10px' }}>
-                  <small style={{ color: '#94a3b8' }}>Class Average</small>
-                  <div style={{ fontSize: '1.4rem', fontWeight: 700, color: '#38bdf8' }}>{classReport.class_average}</div>
+                <div style={{ padding: '12px', background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '10px' }}>
+                  <small style={{ color: '#0369a1' }}>Class Average</small>
+                  <div style={{ fontSize: '1.4rem', fontWeight: 700, color: '#0284c7' }}>{classReport.class_average}</div>
                 </div>
-                <div style={{ padding: '12px', background: 'rgba(15,23,42,0.7)', borderRadius: '10px' }}>
-                  <small style={{ color: '#94a3b8' }}>Highest Marks</small>
-                  <div style={{ fontSize: '1.4rem', fontWeight: 700, color: '#34d399' }}>{classReport.highest_marks}</div>
+                <div style={{ padding: '12px', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '10px' }}>
+                  <small style={{ color: '#047857' }}>Highest Marks</small>
+                  <div style={{ fontSize: '1.4rem', fontWeight: 700, color: '#059669' }}>{classReport.highest_marks}</div>
                 </div>
-                <div style={{ padding: '12px', background: 'rgba(15,23,42,0.7)', borderRadius: '10px' }}>
-                  <small style={{ color: '#94a3b8' }}>Lowest Marks</small>
-                  <div style={{ fontSize: '1.4rem', fontWeight: 700, color: '#fbbf24' }}>{classReport.lowest_marks}</div>
+                <div style={{ padding: '12px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '10px' }}>
+                  <small style={{ color: '#b45309' }}>Lowest Marks</small>
+                  <div style={{ fontSize: '1.4rem', fontWeight: 700, color: '#d97706' }}>{classReport.lowest_marks}</div>
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: '14px' }}>
                 <div>
-                  <h4 style={{ margin: '0 0 8px', color: '#fbbf24' }}>Common Conceptual Weaknesses</h4>
+                  <h4 style={{ margin: '0 0 8px', color: '#d97706' }}>Common Conceptual Weaknesses</h4>
                   <ul>
                     {(classReport.interpretation?.common_conceptual_weaknesses || []).map((g, i) => <li key={i}>{g}</li>)}
                   </ul>
-                  <h4 style={{ margin: '12px 0 8px', color: '#34d399' }}>Topics Understood by Most</h4>
+                  <h4 style={{ margin: '12px 0 8px', color: '#059669' }}>Topics Understood by Most</h4>
                   <ul>
                     {(classReport.interpretation?.topics_understood_by_most || []).map((g, i) => <li key={i}>{g}</li>)}
                   </ul>
                 </div>
                 <div>
-                  <h4 style={{ margin: '0 0 8px', color: '#38bdf8' }}>Topics Misunderstood & Collective Revision</h4>
+                  <h4 style={{ margin: '0 0 8px', color: '#0284c7' }}>Topics Misunderstood & Collective Revision</h4>
                   <ul>
                     {(classReport.interpretation?.collective_revision_areas || classReport.interpretation?.topics_misunderstood_by_many || []).map((g, i) => <li key={i}>{g}</li>)}
                   </ul>
-                  <p style={{ fontSize: '0.86rem', color: '#cbd5e1' }}>
+                  <p style={{ fontSize: '0.86rem', color: '#334155' }}>
                     {classReport.interpretation?.institutional_summary}
                   </p>
                 </div>
@@ -1300,20 +1282,20 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
 
           {teacherReport && (
             <div style={panelStyle}>
-              <h3 style={{ margin: '0 0 12px', color: '#34d399' }}>Teacher Perspective & Reteaching Action Plan</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
+              <h3 style={{ margin: '0 0 12px', color: '#059669' }}>Teacher Perspective & Reteaching Action Plan</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 250px), 1fr))', gap: '12px' }}>
                 <div>
-                  <h4 style={{ color: '#fbbf24' }}>Topics Needing Reteaching</h4>
+                  <h4 style={{ color: '#d97706' }}>Topics Needing Reteaching</h4>
                   <ul>
                     {Object.entries(teacherReport.report?.topics_to_reteach_frequency || {}).map(([topic, cnt]) => (
                       <li key={topic}>{topic} ({cnt} students)</li>
                     ))}
                   </ul>
-                  <h4 style={{ color: '#f87171' }}>Common Conceptual Weaknesses</h4>
+                  <h4 style={{ color: '#dc2626' }}>Common Conceptual Weaknesses</h4>
                   <ul>{(teacherReport.report?.common_weaknesses || []).map((t, i) => <li key={i}>{t}</li>)}</ul>
                 </div>
                 <div>
-                  <h4 style={{ color: '#38bdf8' }}>Suggested Classroom Interventions</h4>
+                  <h4 style={{ color: '#0284c7' }}>Suggested Classroom Interventions</h4>
                   <ul>
                     {(teacherReport.report?.classroom_interventions || []).map((item, i) => (
                       <li key={i}>
@@ -1331,27 +1313,27 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
       {/* PRINCIPAL PERSPECTIVE */}
       {stageTab === 'principal' && (
         <div style={panelStyle}>
-          <h3 style={{ margin: '0 0 12px', color: '#f59e0b' }}>Principal Institutional Intelligence</h3>
+          <h3 style={{ margin: '0 0 12px', color: '#d97706' }}>Principal Institutional Intelligence</h3>
           {principalReport ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <p style={{ margin: 0 }}>{principalReport.report?.institutional_summary}</p>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '14px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 250px), 1fr))', gap: '14px' }}>
                 <div>
-                  <h4 style={{ color: '#ef4444' }}>Students Requiring Remedial Support</h4>
+                  <h4 style={{ color: '#dc2626' }}>Students Requiring Remedial Support</h4>
                   <ul>{(principalReport.report?.students_requiring_support || []).map((r, i) => <li key={i}>{r}</li>)}</ul>
                 </div>
                 <div>
-                  <h4 style={{ color: '#38bdf8' }}>Institutional Attention & Revision Areas</h4>
+                  <h4 style={{ color: '#0284c7' }}>Institutional Attention & Revision Areas</h4>
                   <ul>{(principalReport.report?.collective_revision_areas || []).map((r, i) => <li key={i}>{r}</li>)}</ul>
                 </div>
                 <div>
-                  <h4 style={{ color: '#34d399' }}>Recommended Remedial Actions</h4>
+                  <h4 style={{ color: '#059669' }}>Recommended Remedial Actions</h4>
                   <ul>{(principalReport.report?.remedial_recommendations || []).map((r, i) => <li key={i}>{r}</li>)}</ul>
                 </div>
               </div>
             </div>
           ) : (
-            <p style={{ color: '#94a3b8' }}>Principal perspective report will populate automatically when batch analysis completes.</p>
+            <p style={{ color: '#64748b' }}>Principal perspective report will populate automatically when batch analysis completes.</p>
           )}
         </div>
       )}
@@ -1360,7 +1342,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
       {stageTab === 'student-report' && (
         <div style={panelStyle}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
-            <h3 style={{ margin: 0, color: '#38bdf8' }}>Individual Student Academic Intelligence Report</h3>
+            <h3 style={{ margin: 0, color: '#0284c7' }}>Individual Student Academic Intelligence Report</h3>
             <select
               value={selectedStudentUuid}
               onChange={(e) => setSelectedStudentUuid(e.target.value)}
@@ -1381,32 +1363,32 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
             const summaryText = studentReport.report?.layer9_report_summary?.student_report_summary || '';
             return (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                <div style={{ padding: '14px', borderRadius: '10px', background: 'rgba(15,23,42,0.7)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                <div style={{ padding: '14px', borderRadius: '10px', background: '#f8fafc', border: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap' }}>
                   <div>
-                    <strong style={{ fontSize: '1.1rem' }}>{studentReport.student_name}</strong> (Roll: <code>{studentReport.student_roll_number}</code>)
-                    <div style={{ fontSize: '0.82rem', color: '#94a3b8' }}>Grid ID: {studentReport.grid_sheet_id} • Student UUID: {studentReport.student_uuid}</div>
+                    <strong style={{ fontSize: '1.1rem', color: '#0f172a' }}>{studentReport.student_name}</strong> (Roll: <code>{studentReport.student_roll_number}</code>)
+                    <div style={{ fontSize: '0.82rem', color: '#64748b' }}>Grid ID: {studentReport.grid_sheet_id} • Student UUID: {studentReport.student_uuid}</div>
                   </div>
-                  <div style={{ fontSize: '1.2rem', fontWeight: 700, color: '#34d399' }}>
+                  <div style={{ fontSize: '1.2rem', fontWeight: 700, color: '#059669' }}>
                     {studentReport.marks_obtained} / {studentReport.maximum_marks} ({studentReport.percentage}%)
                   </div>
                 </div>
-                {summaryText && <p style={{ margin: 0, fontSize: '0.9rem', color: '#e2e8f0' }}>{summaryText}</p>}
+                {summaryText && <p style={{ margin: 0, fontSize: '0.9rem', color: '#334155' }}>{summaryText}</p>}
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '12px' }}>
-                  <div style={{ padding: '12px', borderRadius: '10px', border: '1px solid rgba(16,185,129,0.3)' }}>
-                    <h4 style={{ margin: '0 0 8px', color: '#34d399' }}>What Student Understands</h4>
+                  <div style={{ padding: '12px', borderRadius: '10px', background: '#ecfdf5', border: '1px solid #a7f3d0' }}>
+                    <h4 style={{ margin: '0 0 8px', color: '#059669' }}>What Student Understands</h4>
                     <ul>{(mentor.what_student_understands || []).map((x, i) => <li key={i}>{x}</li>)}</ul>
                   </div>
-                  <div style={{ padding: '12px', borderRadius: '10px', border: '1px solid rgba(245,158,11,0.3)' }}>
-                    <h4 style={{ margin: '0 0 8px', color: '#fbbf24' }}>Partially Understood</h4>
+                  <div style={{ padding: '12px', borderRadius: '10px', background: '#fffbeb', border: '1px solid #fde68a' }}>
+                    <h4 style={{ margin: '0 0 8px', color: '#d97706' }}>Partially Understood</h4>
                     <ul>{(mentor.what_student_partially_understands || []).map((x, i) => <li key={i}>{x}</li>)}</ul>
                   </div>
-                  <div style={{ padding: '12px', borderRadius: '10px', border: '1px solid rgba(239,68,68,0.3)' }}>
-                    <h4 style={{ margin: '0 0 8px', color: '#f87171' }}>Does Not Understand</h4>
+                  <div style={{ padding: '12px', borderRadius: '10px', background: '#fef2f2', border: '1px solid #fecaca' }}>
+                    <h4 style={{ margin: '0 0 8px', color: '#dc2626' }}>Does Not Understand</h4>
                     <ul>{(mentor.what_student_does_not_understand || []).map((x, i) => <li key={i}>{x}</li>)}</ul>
                   </div>
-                  <div style={{ padding: '12px', borderRadius: '10px', border: '1px solid rgba(56,189,248,0.3)' }}>
-                    <h4 style={{ margin: '0 0 8px', color: '#38bdf8' }}>Recommended Study Plan</h4>
+                  <div style={{ padding: '12px', borderRadius: '10px', background: '#f0f9ff', border: '1px solid #bae6fd' }}>
+                    <h4 style={{ margin: '0 0 8px', color: '#0284c7' }}>Recommended Study Plan</h4>
                     <ul>
                       {(mentor.what_student_should_study || []).map((item, i) => (
                         <li key={i}>
@@ -1418,16 +1400,16 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
                 </div>
 
                 <div>
-                  <h4 style={{ margin: '0 0 8px' }}>Question-Level Diagnosis & Evidence</h4>
+                  <h4 style={{ margin: '0 0 8px', color: '#0f172a' }}>Question-Level Diagnosis & Evidence</h4>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     {qList.map((qb, i) => (
-                      <div key={i} style={{ padding: '10px 14px', borderRadius: '8px', background: 'rgba(15,23,42,0.55)', border: '1px solid rgba(148,163,184,0.15)' }}>
+                      <div key={i} style={{ padding: '10px 14px', borderRadius: '8px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
                           <strong>{qb.question_number} • {qb.topic}</strong>
                           <span>Marks: {qb.teacher_marks}/{qb.allocated_marks} • <code>{qb.understanding_classification}</code></span>
                         </div>
-                        <p style={{ margin: '2px 0', fontSize: '0.84rem', color: '#cbd5e1' }}>{qb.explanation_of_mistake || qb.identified_mistake}</p>
-                        <small style={{ color: '#94a3b8' }}>Evidence ({qb.page_reference}): {qb.evidence_from_answer} — Improve: {qb.suggested_improvement}</small>
+                        <p style={{ margin: '2px 0', fontSize: '0.84rem', color: '#334155' }}>{qb.explanation_of_mistake || qb.identified_mistake}</p>
+                        <small style={{ color: '#64748b' }}>Evidence ({qb.page_reference}): {qb.evidence_from_answer} — Improve: {qb.suggested_improvement}</small>
                       </div>
                     ))}
                   </div>
@@ -1435,17 +1417,17 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
               </div>
             );
           })() : (
-            <p style={{ color: '#94a3b8' }}>Select a student whose 9-layer analysis has completed.</p>
+            <p style={{ color: '#64748b' }}>Select a student whose 9-layer analysis has completed.</p>
           )}
         </div>
       )}
 
       {/* MANUAL CORRECTION & MAPPING AUDIT MODAL */}
       {correctModalEval && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(2, 6, 23, 0.8)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.45)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
           <div style={{ ...panelStyle, maxWidth: '640px', width: '100%', maxHeight: '85vh', overflowY: 'auto' }}>
-            <h3 style={{ margin: '0 0 12px', color: '#38bdf8' }}>Audited Manual Evaluation Correction</h3>
-            <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '4px' }}>Mapped Registered Student</label>
+            <h3 style={{ margin: '0 0 12px', color: '#0284c7' }}>Audited Manual Evaluation Correction</h3>
+            <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Mapped Registered Student</label>
             <select style={{ ...inputStyle, marginBottom: '12px' }} value={correctStudentUuid} onChange={(e) => setCorrectStudentUuid(e.target.value)}>
               <option value="">-- Select Student --</option>
               {enrolledStudents.map((s) => (
@@ -1457,11 +1439,11 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
 
             {correctRows.length > 0 && (
               <div style={{ marginBottom: '12px' }}>
-                <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '6px' }}>Question Marks</label>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>Question Marks</label>
                 {correctRows.map((r, idx) => (
                   <div key={idx} style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '6px' }}>
                     <span style={{ width: '90px' }}>{r.question_number}</span>
-                    <span style={{ width: '90px', color: '#94a3b8' }}>Max: {r.allocated_marks}</span>
+                    <span style={{ width: '90px', color: '#64748b' }}>Max: {r.allocated_marks}</span>
                     <input style={inputStyle} type="number" step="0.5" value={r.actual_marks} onChange={(e) => {
                       const next = [...correctRows];
                       next[idx] = { ...r, actual_marks: e.target.value };
@@ -1472,7 +1454,7 @@ export default function AcademicIntelligenceWorkspace({ schoolProfile, enrolledS
               </div>
             )}
 
-            <label style={{ display: 'block', fontSize: '0.8rem', marginBottom: '4px' }}>Reason for Correction (Recorded in Audit Log) *</label>
+            <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Reason for Correction (Recorded in Audit Log) *</label>
             <input style={{ ...inputStyle, marginBottom: '14px' }} value={correctReason} onChange={(e) => setCorrectReason(e.target.value)} placeholder="e.g. Resolved roll number scan mismatch and confirmed teacher awarded marks" />
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>

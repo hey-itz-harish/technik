@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import logoImg from '../assets/logo.png';
 import {
   ShieldCheck,
@@ -41,10 +42,17 @@ import {
   RotateCcw,
   Shield,
   ShieldAlert,
-  BookOpen
+  BookOpen,
+  GraduationCap,
+  School,
+  Menu,
+  Bell,
+  LayoutDashboard
 } from 'lucide-react';
 import OlympiadTestManager from '../components/OlympiadTestManager';
 import AdminStudyMaterialsManager from '../components/AdminStudyMaterialsManager';
+import AdminSchoolAccessManager from '../components/AdminSchoolAccessManager';
+import TechnikDashboard from '../components/TechnikDashboard';
 import {
   API_BASE_URL,
   PRIDE_AWARD_API_URL,
@@ -65,7 +73,9 @@ import {
   getNewsEventsApi,
   createNewsEventApi,
   updateNewsEventApi,
-  deleteNewsEventApi
+  deleteNewsEventApi,
+  getAdminSchoolsApi,
+  logoutUserApi
 } from '../services/api';
 
 /**
@@ -88,6 +98,7 @@ import {
  * ============================================================================
  */
 export default function TechnikPortal() {
+  const navigate = useNavigate();
   // Authentication State
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     return sessionStorage.getItem('technik_admin_authenticated') === 'true';
@@ -103,7 +114,7 @@ export default function TechnikPortal() {
   const [isSendingOtp, setIsSendingOtp] = useState(false);
 
   // Active Main Tab synced with HashRouter URL hash query (?section=...)
-  const validPortalTabs = ['pride-nominations', 'olympiad-registrations', 'olympiad-test', 'news-events', 'admin-users', 'study-materials'];
+  const validPortalTabs = ['dashboard', 'pride-nominations', 'olympiad-registrations', 'olympiad-test', 'news-events', 'admin-users', 'study-materials', 'school-access'];
   /**
    * ============================================================================
    * Function      : getTabFromHash
@@ -116,7 +127,7 @@ export default function TechnikPortal() {
    * Conditions    :
    *   - Condition 1: Checks for query delimiter `?` inside `window.location.hash`
    *   - Condition 2: Validates extracted `section` against `validPortalTabs`
-   *   - Condition 3: Catches URL parsing errors and defaults to 'pride-nominations'
+   *   - Condition 3: Catches URL parsing errors and defaults to 'dashboard'
    * Side Effects  : None (pure hash reader)
    * ============================================================================
    */
@@ -130,28 +141,33 @@ export default function TechnikPortal() {
         if (sec && validPortalTabs.includes(sec)) return sec;
       }
     } catch (_) {}
-    return 'pride-nominations';
+    return 'dashboard';
   };
   const [activeTab, setActiveTab] = useState(getTabFromHash);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const adminNavRef = useRef(null);
+  const adminGlidePillRef = useRef(null);
+  const adminGlideMountedRef = useRef(false);
 
   /**
    * ============================================================================
    * Function      : handleSwitchTab
    * Module / Part : Inner Event Handler (TechnikPortal)
    * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
-   * Description   : Switches the active portal module tab and synchronizes the
-   *                 URL hash `?section=` query parameter via `history.replaceState`.
+   * Description   : Switches the active portal module tab, closes any open mobile
+   *                 drawer, and synchronizes the URL hash `?section=` query param.
    * Parameters    : tabKey (string - target tab key in `validPortalTabs`)
    * Returns       : void
    * Conditions    :
    *   - Condition 1: Updates `activeTab` state immediately to `tabKey`
    *   - Condition 2: Preserves existing hash base path and non-section params
    *   - Condition 3: Calls `replaceState` only if `nextHash` differs from current
-   * Side Effects  : Updates `activeTab` state and mutates browser URL hash
+   * Side Effects  : Updates `activeTab` / `mobileNavOpen` state and mutates browser URL hash
    * ============================================================================
    */
   const handleSwitchTab = (tabKey) => {
     setActiveTab(tabKey);
+    setMobileNavOpen(false);
     try {
       const hash = window.location.hash || '#/portal';
       const basePath = hash.split('?')[0] || '#/portal';
@@ -186,6 +202,44 @@ export default function TechnikPortal() {
     window.addEventListener('hashchange', syncFromHash);
     return () => window.removeEventListener('hashchange', syncFromHash);
   }, []);
+
+  /**
+   * ==========================================================================
+   * Effect        : Synchronize Gliding Sidebar Indicator (TechnikPortal)
+   * Description   : Smoothly translates the curved active pill along the left
+   *                 sidebar to track the currently selected navigation item
+   *                 using hardware-accelerated transforms without extra renders.
+   * ==========================================================================
+   */
+  useEffect(() => {
+    const updateAdminGlidePill = () => {
+      const navEl = adminNavRef.current;
+      const pillEl = adminGlidePillRef.current;
+      if (!navEl || !pillEl) return;
+      const activeBtn = navEl.querySelector(`[data-nav-id="${activeTab}"]`);
+      if (!activeBtn) {
+        pillEl.style.opacity = '0';
+        return;
+      }
+      if (!adminGlideMountedRef.current) {
+        pillEl.style.transition = 'none';
+        pillEl.style.height = `${activeBtn.offsetHeight}px`;
+        pillEl.style.transform = `translate3d(0, ${activeBtn.offsetTop}px, 0)`;
+        pillEl.style.opacity = '1';
+        void pillEl.offsetHeight;
+        pillEl.style.transition = '';
+        adminGlideMountedRef.current = true;
+      } else {
+        pillEl.style.height = `${activeBtn.offsetHeight}px`;
+        pillEl.style.transform = `translate3d(0, ${activeBtn.offsetTop}px, 0)`;
+        pillEl.style.opacity = '1';
+      }
+    };
+
+    updateAdminGlidePill();
+    window.addEventListener('resize', updateAdminGlidePill);
+    return () => window.removeEventListener('resize', updateAdminGlidePill);
+  }, [activeTab, mobileNavOpen]);
 
   // Filter & Search State
   const [searchTerm, setSearchTerm] = useState('');
@@ -225,6 +279,9 @@ export default function TechnikPortal() {
 
   // Live State for Olympiad Registered Students
   const [olympiadRegistrations, setOlympiadRegistrations] = useState([]);
+
+  // Live State for Registered Schools (Dashboard & School Access metrics)
+  const [schoolsList, setSchoolsList] = useState([]);
 
   // Live State for Latest News & Upcoming Events
   const [newsEventsList, setNewsEventsList] = useState([]);
@@ -397,12 +454,13 @@ export default function TechnikPortal() {
      */
     async function loadAdminData() {
       try {
-        const [nomsRes, olymRes, usersRes, newsRes, rolesRes] = await Promise.allSettled([
+        const [nomsRes, olymRes, usersRes, newsRes, rolesRes, schoolsRes] = await Promise.allSettled([
           getAdminPrideNominationsApi(),
           getAdminOlympiadRegistrationsApi(),
           getAdminUsersApi(showDeactivatedUsers),
           getNewsEventsApi(),
-          getPortalRolesApi()
+          getPortalRolesApi(),
+          getAdminSchoolsApi()
         ]);
 
         if (isMounted) {
@@ -437,6 +495,9 @@ export default function TechnikPortal() {
           if (newsRes.status === 'fulfilled' && newsRes.value?.items) {
             setNewsEventsList(newsRes.value.items);
           }
+          if (schoolsRes.status === 'fulfilled' && schoolsRes.value?.schools) {
+            setSchoolsList(schoolsRes.value.schools);
+          }
         }
       } catch (err) {
         // Handled gracefully
@@ -469,13 +530,13 @@ export default function TechnikPortal() {
    * Side Effects  : Updates `toast` state and schedules a 5000ms setTimeout
    * ============================================================================
    */
-  const showToast = (type, title, message) => {
+  const showToast = useCallback((type, title, message) => {
     const id = Date.now();
     setToast({ type, title, message, id });
     setTimeout(() => {
       setToast(prev => (prev?.id === id ? null : prev));
     }, 5000);
-  };
+  }, []);
 
   // Submit Credentials -> Move to OTP
   /**
@@ -557,26 +618,29 @@ export default function TechnikPortal() {
    * Function      : handleLogout
    * Module / Part : Inner Event Handler (TechnikPortal)
    * Used In Pages : /admin, /technik-portal (TechnikPortal.jsx)
-   * Description   : Signs the administrator out by clearing session tokens and
-   *                 resetting all login form states back to the credentials gate.
+   * Description   : Signs the administrator out by clearing session tokens,
+   *                 invalidating backend cookies, resetting local auth states,
+   *                 and redirecting straight to the unified Login page.
    * Parameters    : None
    * Returns       : void
    * Conditions    :
-   *   - Condition 1: Removes authentication flag and access token from storage
+   *   - Condition 1: Calls logoutUserApi asynchronously and removes admin/CSRF tokens from sessionStorage
    *   - Condition 2: Resets `isAuthenticated`, `authStep`, email, password, and OTP
-   *   - Condition 3: Notifies user with an informational logout toast
-   * Side Effects  : Clears `sessionStorage` keys, updates auth state, shows toast
+   *   - Condition 3: Redirects cleanly to `/login?role=technik` with replace=true
+   * Side Effects  : Calls POST /api/auth/logout, clears `sessionStorage` keys, and navigates to `/login?role=technik`
    * ============================================================================
    */
   const handleLogout = () => {
+    logoutUserApi(loginEmail || '').catch(() => {});
     sessionStorage.removeItem('technik_admin_authenticated');
     sessionStorage.removeItem('technik_admin_access_token');
+    sessionStorage.removeItem('technik_csrf_token');
     setIsAuthenticated(false);
     setAuthStep('credentials');
     setLoginEmail('');
     setLoginPassword('');
     setOtpValue('');
-    showToast('info', 'Logged Out', 'You have been signed out of Technik Portal.');
+    navigate('/login?role=technik', { replace: true });
   };
 
   // Submit "+ Add User" Form (Enforces Unique Username / Email!)
@@ -1309,11 +1373,11 @@ export default function TechnikPortal() {
         {toast && (
           <div style={{
             position: 'fixed',
-            bottom: '24px',
-            right: '24px',
+            bottom: '20px',
+            right: '16px',
             zIndex: 99999,
-            minWidth: '300px',
-            maxWidth: '420px',
+            minWidth: 'min(300px, calc(100vw - 32px))',
+            maxWidth: 'min(420px, calc(100vw - 32px))',
             background: '#0f172a',
             color: '#ffffff',
             border: '1px solid rgba(255,255,255,0.08)',
@@ -1526,11 +1590,64 @@ export default function TechnikPortal() {
   }
 
   // =========================================================================
-  // VIEW 2: AUTHENTICATED TECHNIK PORTAL DASHBOARD
+  // VIEW 2: AUTHENTICATED TECHNIK PORTAL DASHBOARD (SCHOOL PORTAL DESIGN)
   // =========================================================================
+  const adminNavItems = [
+    {
+      id: 'dashboard',
+      label: 'Dashboard',
+      badge: schoolsList.length,
+      icon: LayoutDashboard
+    },
+    {
+      id: 'pride-nominations',
+      label: 'Pride Nominations',
+      badge: pendingPrideCount > 0 ? pendingPrideCount : prideNominations.length,
+      alertDot: pendingPrideCount > 0,
+      icon: Trophy
+    },
+    {
+      id: 'olympiad-registrations',
+      label: 'Olympiad Students',
+      badge: olympiadRegistrations.length,
+      icon: GraduationCap
+    },
+    {
+      id: 'olympiad-test',
+      label: 'Test & Proctoring',
+      icon: Monitor
+    },
+    {
+      id: 'news-events',
+      label: 'News & Events',
+      badge: newsEventsList.length,
+      icon: Megaphone
+    },
+    {
+      id: 'admin-users',
+      label: 'Portal Admins',
+      badge: adminUsersList.length,
+      icon: ShieldCheck
+    },
+    {
+      id: 'study-materials',
+      label: 'Study Materials',
+      icon: BookOpen
+    },
+    {
+      id: 'school-access',
+      label: 'School Access',
+      icon: School
+    }
+  ];
+
+  const activeAdminNavLabel =
+    adminNavItems.find((n) => n.id === activeTab)?.label || 'Administration Portal';
+
   return (
-    <div className="technik-admin-portal technik-portal-bg" style={styles.pageBackground}>
+    <div className="technik-admin-portal admin-jobie-shell" style={styles.pageBackground}>
       <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap');
         @keyframes spinSlow {
           from { transform: rotate(0deg); }
           to { transform: rotate(360deg); }
@@ -1543,7 +1660,7 @@ export default function TechnikPortal() {
           to { opacity: 1; transform: translateY(0) scale(1); }
         }
         @keyframes portalFadeUp {
-          from { opacity: 0; transform: translateY(14px); }
+          from { opacity: 0; transform: translateY(12px); }
           to { opacity: 1; transform: translateY(0); }
         }
         @keyframes pulseDot {
@@ -1551,513 +1668,118 @@ export default function TechnikPortal() {
           70% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
           100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
         }
-        @keyframes pulseIndigo {
-          0% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.5); }
-          70% { box-shadow: 0 0 0 6px rgba(99, 102, 241, 0); }
-          100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0); }
-        }
         @keyframes growBar {
           from { width: 0%; }
         }
-        @keyframes portalGridDrift {
-          0% { background-position: 0 0; }
-          100% { background-position: 36px 36px; }
-        }
-        @keyframes portalAuroraBreathe {
-          0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.78; }
-          50% { transform: translate3d(24px, 18px, 0) scale(1.08); opacity: 1; }
-        }
-        @keyframes portalAuroraCounter {
-          0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.72; }
-          50% { transform: translate3d(-22px, -16px, 0) scale(1.07); opacity: 0.96; }
-        }
-        @keyframes portalBeamSweepX {
-          0% { transform: translateX(-25%); opacity: 0; }
-          15% { opacity: 0.65; }
-          85% { opacity: 0.65; }
-          100% { transform: translateX(125%); opacity: 0; }
-        }
-        @keyframes portalBeamSweepY {
-          0% { transform: translateY(-25%); opacity: 0; }
-          15% { opacity: 0.5; }
-          85% { opacity: 0.5; }
-          100% { transform: translateY(125%); opacity: 0; }
+
+        .admin-jobie-shell,
+        .admin-jobie-shell * {
+          font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         }
 
-        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap');
-
-        /* Force Plus Jakarta Sans Typography Across the Portal */
-        .technik-portal-bg,
-        .technik-portal-bg * {
-          font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
-        }
-
-        .technik-portal-bg h1,
-        .technik-portal-bg h2,
-        .technik-portal-bg h3,
-        .technik-portal-bg h4,
-        .portal-brand-title,
-        .portal-kpi-num,
-        .header-title-modern {
-          font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif !important;
-          letter-spacing: -0.025em !important;
-        }
-
-        /* Full-Page Light Airy Canvas with Subtle Professional Animated Layer */
-        .technik-portal-bg {
-          min-height: 100vh;
-          width: 100%;
-          background-color: #f5f7fb !important;
-          padding: 0 !important;
-          margin: 0;
-          position: relative;
-          overflow-x: clip;
-          isolation: isolate;
-        }
-
-        /* Fixed Precision Ambient Backdrop Layer */
-        .portal-pro-backdrop {
-          position: fixed;
-          inset: 0;
-          z-index: 0;
-          pointer-events: none;
-          overflow: hidden;
-        }
-
-        .portal-pro-grid {
+        /* Sidebar Nav Pill with Gliding School-Portal Curved Cutout */
+        .admin-sidebar-glide-pill {
           position: absolute;
-          inset: -36px;
-          background-image:
-            linear-gradient(to right, rgba(99, 102, 241, 0.055) 1px, transparent 1px),
-            linear-gradient(to bottom, rgba(99, 102, 241, 0.055) 1px, transparent 1px);
-          background-size: 36px 36px;
-          animation: portalGridDrift 22s linear infinite;
-          -webkit-mask-image: radial-gradient(ellipse 85% 80% at 60% 45%, #000 35%, transparent 100%);
-          mask-image: radial-gradient(ellipse 85% 80% at 60% 45%, #000 35%, transparent 100%);
-        }
-
-        .portal-pro-aurora-indigo {
-          position: absolute;
-          top: -14%;
-          left: 8%;
-          width: 560px;
-          height: 560px;
-          border-radius: 50%;
-          background: radial-gradient(circle, rgba(99, 102, 241, 0.16) 0%, rgba(99, 102, 241, 0.04) 45%, transparent 72%);
-          animation: portalAuroraBreathe 16s ease-in-out infinite;
-        }
-
-        .portal-pro-aurora-violet {
-          position: absolute;
-          bottom: -16%;
-          right: -6%;
-          width: 620px;
-          height: 620px;
-          border-radius: 50%;
-          background: radial-gradient(circle, rgba(168, 85, 247, 0.14) 0%, rgba(217, 70, 239, 0.05) 45%, transparent 72%);
-          animation: portalAuroraCounter 20s ease-in-out infinite;
-        }
-
-        .portal-pro-aurora-sky {
-          position: absolute;
-          top: 28%;
-          right: 14%;
-          width: 380px;
-          height: 380px;
-          border-radius: 50%;
-          background: radial-gradient(circle, rgba(56, 189, 248, 0.09) 0%, transparent 70%);
-          animation: portalAuroraBreathe 24s ease-in-out 3s infinite;
-        }
-
-        .portal-pro-beam-h1 {
-          position: absolute;
-          top: 22%;
-          left: 0;
-          width: 32%;
-          height: 1px;
-          background: linear-gradient(90deg, transparent, rgba(99, 102, 241, 0.45), rgba(139, 92, 246, 0.2), transparent);
-          animation: portalBeamSweepX 12s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-        }
-
-        .portal-pro-beam-h2 {
-          position: absolute;
-          top: 68%;
-          left: 0;
-          width: 28%;
-          height: 1px;
-          background: linear-gradient(90deg, transparent, rgba(139, 92, 246, 0.35), rgba(56, 189, 248, 0.25), transparent);
-          animation: portalBeamSweepX 15s cubic-bezier(0.4, 0, 0.2, 1) 5s infinite;
-        }
-
-        .portal-pro-beam-v1 {
-          position: absolute;
-          left: 58%;
+          left: 16px;
+          right: 0;
           top: 0;
-          width: 1px;
-          height: 30%;
-          background: linear-gradient(180deg, transparent, rgba(99, 102, 241, 0.35), transparent);
-          animation: portalBeamSweepY 14s cubic-bezier(0.4, 0, 0.2, 1) 2.5s infinite;
+          height: 46px;
+          border-radius: 30px 0 0 30px;
+          background: #f4f5fa;
+          box-shadow: -6px 8px 22px -10px rgba(0, 0, 0, 0.35);
+          pointer-events: none;
+          opacity: 0;
+          z-index: 1;
+          will-change: transform, height;
+          transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), height 0.24s ease, opacity 0.18s ease;
         }
-
+        .admin-sidebar-glide-pill::before {
+          content: '';
+          position: absolute;
+          right: 0;
+          top: -22px;
+          width: 22px;
+          height: 22px;
+          background: transparent;
+          border-bottom-right-radius: 22px;
+          box-shadow: 6px 6px 0 6px #f4f5fa;
+          pointer-events: none;
+        }
+        .admin-sidebar-glide-pill::after {
+          content: '';
+          position: absolute;
+          right: 0;
+          bottom: -22px;
+          width: 22px;
+          height: 22px;
+          background: transparent;
+          border-top-right-radius: 22px;
+          box-shadow: 6px -6px 0 6px #f4f5fa;
+          pointer-events: none;
+        }
+        .admin-sidebar-nav-btn {
+          position: relative;
+          z-index: 2;
+          width: 100%;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          padding: 13px 18px 13px 20px;
+          border: none;
+          background: transparent;
+          color: rgba(255, 255, 255, 0.84);
+          font-weight: 600;
+          font-size: 0.88rem;
+          border-radius: 30px 0 0 30px;
+          cursor: pointer;
+          text-align: left;
+          transition: color 0.28s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.22s ease;
+        }
+        .admin-sidebar-nav-btn:hover:not(.admin-sidebar-nav-btn-active) {
+          background: rgba(255, 255, 255, 0.11);
+          color: #ffffff;
+          transform: translateX(4px);
+        }
+        .admin-sidebar-nav-btn-active {
+          background: transparent !important;
+          color: #1e1b4b !important;
+          font-weight: 800 !important;
+        }
+        @keyframes portalTabEnter {
+          from {
+            opacity: 0;
+            transform: translate3d(0, 10px, 0);
+          }
+          to {
+            opacity: 1;
+            transform: none;
+          }
+        }
+        .portal-tab-panel-enter {
+          animation: portalTabEnter 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+        }
         @media (prefers-reduced-motion: reduce) {
-          .portal-pro-grid,
-          .portal-pro-aurora-indigo,
-          .portal-pro-aurora-violet,
-          .portal-pro-aurora-sky,
-          .portal-pro-beam-h1,
-          .portal-pro-beam-h2,
-          .portal-pro-beam-v1 {
+          .admin-sidebar-glide-pill,
+          .admin-sidebar-nav-btn,
+          .portal-tab-panel-enter {
+            transition: none !important;
             animation: none !important;
           }
         }
 
-        /* Edge-to-Edge Full-Page App Shell */
-        .portal-glass-sheet {
-          position: relative;
-          z-index: 1;
-          width: 100%;
-          max-width: none;
-          min-height: 100vh;
-          margin: 0;
-          background: transparent;
-          border: none;
-          border-radius: 0;
-          box-shadow: none;
-          overflow: visible;
-          display: flex;
-          align-items: stretch;
-        }
-
-        /* Left Dark Gradient Sidebar (270px, fixed full viewport height) */
-        .portal-icon-rail {
-          width: 270px;
-          box-sizing: border-box;
-          flex-shrink: 0;
-          padding: 22px 16px 18px 16px;
-          border-right: 1px solid rgba(255, 255, 255, 0.08);
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-          background:
-            radial-gradient(circle at 20% 0%, rgba(99, 102, 241, 0.26) 0%, transparent 48%),
-            radial-gradient(circle at 90% 95%, rgba(139, 92, 246, 0.16) 0%, transparent 45%),
-            linear-gradient(178deg, #1b1746 0%, #10132e 52%, #080c1c 100%);
-          color: #f8fafc;
-          border-radius: 0;
-          position: fixed;
-          top: 0;
-          left: 0;
-          bottom: 0;
-          z-index: 40;
-          overflow-y: auto;
-          box-shadow: 6px 0 32px -8px rgba(15, 23, 42, 0.35);
-        }
-
-        .portal-icon-rail::-webkit-scrollbar {
+        .admin-sidebar-aside::-webkit-scrollbar {
           width: 4px;
         }
-        .portal-icon-rail::-webkit-scrollbar-thumb {
-          background: rgba(165, 180, 252, 0.25);
+        .admin-sidebar-aside::-webkit-scrollbar-thumb {
+          background: rgba(255, 255, 255, 0.2);
           border-radius: 4px;
         }
 
-        .portal-rail-brand {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          padding: 10px 12px;
-          background: linear-gradient(135deg, rgba(255, 255, 255, 0.07) 0%, rgba(99, 102, 241, 0.08) 100%);
-          border: 1px solid rgba(255, 255, 255, 0.11);
-          border-radius: 15px;
-          margin-bottom: 20px;
-          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 24px -10px rgba(0, 0, 0, 0.45);
-        }
-
-        .portal-brand-logo {
-          width: 44px;
-          height: 44px;
-          border-radius: 12px;
-          background: #ffffff;
-          border: 2px solid rgba(251, 191, 36, 0.65);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 3px;
-          box-shadow: 0 6px 18px -4px rgba(251, 191, 36, 0.35), 0 4px 12px rgba(0, 0, 0, 0.25);
-          flex-shrink: 0;
-          position: relative;
-          overflow: hidden;
-        }
-
-        .portal-brand-text {
-          display: flex;
-          flex-direction: column;
-          min-width: 0;
-        }
-
-        .portal-brand-title {
-          font-size: 0.94rem;
-          font-weight: 800;
-          letter-spacing: 0.04em !important;
-          color: #ffffff;
-          line-height: 1.15;
-          white-space: nowrap;
-        }
-
-        .portal-brand-subtitle {
-          font-size: 0.63rem;
-          font-weight: 700;
-          color: #a5b4fc;
-          text-transform: uppercase;
-          letter-spacing: 0.14em;
-          margin-top: 3px;
-        }
-
-        .portal-rail-section-title {
-          font-size: 10px;
-          font-weight: 800;
-          color: #94a3b8;
-          text-transform: uppercase;
-          letter-spacing: 0.13em;
-          padding: 0 8px 10px 8px;
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-        }
-
-        .portal-rail-btn {
-          position: relative;
-          width: 100%;
-          min-height: 45px;
-          border-radius: 13px;
-          display: flex;
-          align-items: center;
-          gap: 11px;
-          padding: 8px 11px;
-          cursor: pointer;
-          border: 1px solid transparent;
-          background: transparent;
-          color: #cbd5e1;
-          transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
-          text-align: left;
-          margin-bottom: 6px;
-        }
-
-        .portal-rail-btn:hover {
-          background: rgba(255, 255, 255, 0.075);
-          color: #ffffff;
-          border-color: rgba(255, 255, 255, 0.09);
-          transform: translateX(4px);
-        }
-
-        .portal-rail-btn.active {
-          background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
-          color: #ffffff;
-          border: 1px solid rgba(255, 255, 255, 0.26);
-          box-shadow: 0 12px 24px -8px rgba(99, 102, 241, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.25);
-          transform: translateX(0);
-        }
-
-        .portal-rail-btn.active::before {
-          content: '';
-          position: absolute;
-          left: -16px;
-          top: 9px;
-          bottom: 9px;
-          width: 4px;
-          border-radius: 0 4px 4px 0;
-          background: linear-gradient(180deg, #fbbf24 0%, #f97316 100%);
-          box-shadow: 0 0 10px rgba(251, 191, 36, 0.7);
-        }
-
-        .portal-rail-icon-box {
-          width: 32px;
-          height: 32px;
-          border-radius: 10px;
-          background: rgba(255, 255, 255, 0.07);
-          border: 1px solid rgba(255, 255, 255, 0.11);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 14px;
-          flex-shrink: 0;
-          transition: all 0.2s ease;
-          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-        }
-
-        .portal-rail-btn:hover .portal-rail-icon-box {
-          background: rgba(255, 255, 255, 0.14);
-          border-color: rgba(165, 180, 252, 0.35);
-          transform: scale(1.04);
-        }
-
-        .portal-rail-btn.active .portal-rail-icon-box {
-          background: rgba(255, 255, 255, 0.22);
-          border-color: rgba(255, 255, 255, 0.35);
-        }
-
-        .portal-rail-label {
-          font-size: 0.83rem;
-          font-weight: 600;
-          color: inherit;
-          white-space: nowrap;
-          flex: 1;
-        }
-
-        .portal-rail-btn.active .portal-rail-label {
-          font-weight: 700;
-          color: #ffffff;
-        }
-
-        .portal-rail-count {
-          font-size: 0.68rem;
-          font-weight: 700;
-          padding: 2px 7px;
-          border-radius: 999px;
-          background: rgba(255, 255, 255, 0.09);
-          color: #cbd5e1;
-          border: 1px solid rgba(255, 255, 255, 0.08);
-          font-variant-numeric: tabular-nums;
-          flex-shrink: 0;
-        }
-
-        .portal-rail-btn.active .portal-rail-count {
-          background: rgba(255, 255, 255, 0.22);
-          color: #ffffff;
-          border-color: rgba(255, 255, 255, 0.25);
-        }
-
-        .portal-rail-dot {
-          width: 7px;
-          height: 7px;
-          border-radius: 50%;
-          background: #fbbf24;
-          box-shadow: 0 0 0 2px rgba(30, 27, 75, 0.9);
-          flex-shrink: 0;
-        }
-
-        .portal-rail-btn.active .portal-rail-dot {
-          background: #fef08a;
-          box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.9);
-        }
-
-        .portal-rail-footer {
-          margin-top: auto;
-          padding-top: 14px;
-          border-top: 1px solid rgba(255, 255, 255, 0.09);
-        }
-
-        .portal-user-badge {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 10px;
-          padding: 11px 12px;
-          background: linear-gradient(135deg, rgba(255, 255, 255, 0.07) 0%, rgba(99, 102, 241, 0.08) 100%);
-          border: 1px solid rgba(255, 255, 255, 0.12);
-          border-radius: 14px;
-          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-        }
-
-        .portal-user-avatar {
-          width: 34px;
-          height: 34px;
-          border-radius: 10px;
-          background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
-          border: 1px solid rgba(255, 255, 255, 0.25);
-          color: #ffffff;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-          box-shadow: 0 4px 12px rgba(99, 102, 241, 0.45);
-        }
-
-        .portal-user-meta {
-          display: flex;
-          flex-direction: column;
-          min-width: 0;
-        }
-
-        .portal-user-title {
-          font-size: 0.8rem;
-          font-weight: 700;
-          color: #ffffff;
-          line-height: 1.2;
-        }
-
-        .portal-user-status {
-          font-size: 0.69rem;
-          color: #6ee7b7;
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          font-weight: 600;
-          margin-top: 2px;
-        }
-
-        .portal-status-dot-green {
-          width: 7px;
-          height: 7px;
-          border-radius: 50%;
-          background: #10b981;
-          animation: pulseDot 2s infinite;
-          flex-shrink: 0;
-        }
-
-        .portal-pulse-dot {
-          width: 7px;
-          height: 7px;
-          border-radius: 50%;
-          background: #6366f1;
-          animation: pulseIndigo 2s infinite;
-          display: inline-block;
-          flex-shrink: 0;
-        }
-
-        /* Main Content Area (34px top/bottom, 40px sides, full height) */
-        .portal-main-content {
-          flex: 1;
-          min-width: 0;
-          margin-left: 270px;
-          min-height: 100vh;
-          padding: 34px 40px;
-          display: flex;
-          flex-direction: column;
-          background: transparent;
-          border-radius: 0;
-        }
-
-        .portal-header-row {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          gap: 24px;
-          flex-wrap: nowrap;
-        }
-        .portal-header-title-group {
-          flex: 1 1 auto;
-          min-width: 0;
-          max-width: 580px;
-        }
-        .portal-header-actions {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          flex-shrink: 0;
-          flex-wrap: nowrap;
-        }
-        .portal-header-actions button {
-          white-space: nowrap;
-        }
-        @media (max-width: 980px) {
-          .portal-header-row {
-            flex-direction: column;
-            align-items: flex-start;
-          }
-          .portal-header-actions {
-            flex-wrap: wrap;
-          }
+        .admin-signout-btn:hover {
+          background: #fee2e2 !important;
+          border-color: #f87171 !important;
+          transform: translateY(-1px);
         }
 
         .portal-header-btn-outline:hover {
@@ -2068,36 +1790,31 @@ export default function TechnikPortal() {
         }
         .portal-header-btn-primary:hover {
           transform: translateY(-2px);
-          box-shadow: 0 12px 26px -4px rgba(99, 102, 241, 0.55) !important;
-        }
-        .portal-header-btn-ghost:hover {
-          background: #eef2ff !important;
-          color: #4338ca !important;
+          box-shadow: 0 12px 26px -4px rgba(79, 70, 229, 0.5) !important;
         }
 
-        /* Compact 4-Card KPI Metric Grid (stays on one line on desktop) */
+        /* Compact 4-Card KPI Metric Grid */
         .portal-kpi-grid {
           display: grid;
           grid-template-columns: repeat(4, minmax(0, 1fr));
-          gap: 10px;
-          margin: 18px 0 24px 0;
+          gap: 14px;
+          margin: 4px 0 22px 0;
         }
 
         .portal-kpi-card {
           background: #ffffff;
           border: 1px solid #e2e8f0;
-          border-radius: 14px;
-          padding: 10px 12px;
-          box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+          border-radius: 18px;
+          padding: 14px 16px;
+          box-shadow: 0 8px 24px -14px rgba(61, 19, 163, 0.12);
           display: flex;
           flex-direction: column;
           justify-content: space-between;
           transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease, border-color 0.25s ease;
           position: relative;
           overflow: hidden;
-          animation: portalFadeUp 0.5s ease both;
+          animation: portalFadeUp 0.45s ease both;
         }
-
         .portal-kpi-card:nth-child(1) { animation-delay: 0.03s; }
         .portal-kpi-card:nth-child(2) { animation-delay: 0.08s; }
         .portal-kpi-card:nth-child(3) { animation-delay: 0.13s; }
@@ -2105,7 +1822,7 @@ export default function TechnikPortal() {
 
         .portal-kpi-card:hover {
           transform: translateY(-4px);
-          box-shadow: 0 12px 26px -8px rgba(99, 102, 241, 0.22);
+          box-shadow: 0 14px 28px -10px rgba(79, 70, 229, 0.2);
           border-color: #c7d2fe;
         }
 
@@ -2114,11 +1831,11 @@ export default function TechnikPortal() {
           justify-content: space-between;
           align-items: center;
           gap: 8px;
-          margin-bottom: 4px;
+          margin-bottom: 6px;
         }
 
         .portal-kpi-label {
-          font-size: 10px;
+          font-size: 11px;
           font-weight: 700;
           color: #64748b;
           text-transform: uppercase;
@@ -2127,9 +1844,9 @@ export default function TechnikPortal() {
         }
 
         .portal-kpi-icon {
-          width: 26px;
-          height: 26px;
-          border-radius: 8px;
+          width: 30px;
+          height: 30px;
+          border-radius: 10px;
           display: flex;
           align-items: center;
           justify-content: center;
@@ -2142,20 +1859,20 @@ export default function TechnikPortal() {
         .kpi-icon-purple { background: #f3e8ff; color: #9333ea; border: 1px solid #e9d5ff; }
 
         .portal-kpi-num {
-          font-size: 22px;
+          font-size: 24px;
           font-weight: 800;
           color: #0f172a;
           line-height: 1.15;
           letter-spacing: -0.02em;
-          margin-bottom: 6px;
+          margin-bottom: 8px;
         }
 
         .portal-kpi-badge {
           display: inline-flex;
           align-items: center;
-          font-size: 10px;
+          font-size: 11px;
           font-weight: 700;
-          padding: 2px 8px;
+          padding: 3px 9px;
           border-radius: 999px;
           width: fit-content;
           line-height: 1.35;
@@ -2170,16 +1887,16 @@ export default function TechnikPortal() {
         /* Compact Small Card Grid & Mini Cards */
         .portal-mini-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-          gap: 10px;
+          grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+          gap: 12px;
         }
 
         .portal-mini-card {
           background: #ffffff;
           border: 1px solid #e2e8f0;
-          border-radius: 14px;
-          padding: 12px 14px;
-          box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+          border-radius: 16px;
+          padding: 14px 16px;
+          box-shadow: 0 6px 20px -12px rgba(15, 23, 42, 0.08);
           display: flex;
           flex-direction: column;
           justify-content: space-between;
@@ -2190,12 +1907,12 @@ export default function TechnikPortal() {
 
         .portal-mini-card:hover {
           transform: translateY(-4px);
-          box-shadow: 0 12px 26px -8px rgba(99, 102, 241, 0.22);
+          box-shadow: 0 12px 26px -8px rgba(79, 70, 229, 0.22);
           border-color: #c7d2fe;
         }
 
         .portal-anim-fade {
-          animation: portalFadeUp 0.5s ease both;
+          animation: portalFadeUp 0.45s ease both;
         }
 
         .portal-progress-track {
@@ -2208,7 +1925,7 @@ export default function TechnikPortal() {
         .portal-progress-fill {
           height: 100%;
           border-radius: 999px;
-          background: linear-gradient(90deg, #6366f1 0%, #8b5cf6 100%);
+          background: linear-gradient(90deg, #4f46e5 0%, #8b5cf6 100%);
           animation: growBar 0.7s ease both;
         }
 
@@ -2229,12 +1946,10 @@ export default function TechnikPortal() {
           white-space: nowrap;
         }
 
-        /* Table & Row Hover Tint + Fade Up */
         .portal-row {
           transition: background-color 0.15s ease;
           animation: portalFadeUp 0.45s ease both;
         }
-
         .portal-row:hover {
           background-color: #f5f7ff !important;
         }
@@ -2245,114 +1960,102 @@ export default function TechnikPortal() {
           color: #e11d48 !important;
         }
 
+        .admin-mobile-menu-btn {
+          display: none !important;
+        }
+
         @media (prefers-reduced-motion: reduce) {
           .portal-kpi-card,
           .portal-mini-card,
           .portal-anim-fade,
           .portal-row,
-          .portal-status-dot-green,
-          .portal-pulse-dot,
           .portal-progress-fill,
           .spin-loader {
             animation: none !important;
           }
           .portal-kpi-card,
           .portal-mini-card,
-          .portal-rail-btn,
+          .admin-sidebar-nav-btn,
           .portal-header-btn-outline,
-          .portal-header-btn-primary,
-          .portal-header-btn-ghost {
+          .portal-header-btn-primary {
             transition: none !important;
             transform: none !important;
           }
-          .portal-kpi-card:hover,
-          .portal-mini-card:hover,
-          .portal-rail-btn:hover {
-            transform: none !important;
-          }
         }
 
-        /* Responsive Breakpoints */
-        @media (max-width: 1100px) {
-          .portal-icon-rail {
-            width: 220px;
-          }
-          .portal-main-content {
-            margin-left: 220px;
-            padding: 26px 24px;
-          }
+        @media (max-width: 1120px) {
           .portal-kpi-grid {
-            grid-template-columns: repeat(2, 1fr);
+            grid-template-columns: repeat(2, minmax(0, 1fr));
           }
         }
 
-        @media (max-width: 820px) {
-          .portal-glass-sheet {
-            flex-direction: column;
-            border-radius: 0;
+        @media (max-width: 980px) {
+          .admin-mobile-menu-btn {
+            display: inline-flex !important;
           }
-          .portal-icon-rail {
-            width: 100%;
-            height: auto;
-            min-height: auto;
-            max-height: none;
-            bottom: auto;
-            left: auto;
-            flex-direction: row;
-            justify-content: flex-start;
-            border-right: none;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-            padding: 0.75rem 1rem;
-            overflow-x: auto;
-            gap: 0.55rem;
-            position: sticky;
+          .admin-sidebar-aside {
+            position: fixed !important;
+            left: 0;
             top: 0;
-            z-index: 20;
-            border-radius: 0;
+            bottom: 0;
+            z-index: 9992 !important;
+            transform: translateX(-105%);
+            transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
           }
-          .portal-rail-brand,
-          .portal-rail-section-title,
-          .portal-rail-footer {
-            display: none;
+          .admin-sidebar-aside.open {
+            transform: translateX(0);
           }
-          .portal-rail-btn {
-            width: auto;
-            flex-shrink: 0;
-            padding: 0.5rem 0.85rem;
-            margin-bottom: 0;
+          .admin-main-canvas {
+            margin-left: 0 !important;
+            border-radius: 0 !important;
           }
-          .portal-main-content {
-            margin-left: 0;
-            min-height: auto;
-            padding: 22px 18px;
-            border-radius: 0;
+          .admin-topbar {
+            padding: 14px 16px !important;
           }
+          .admin-body-wrap {
+            padding-left: 14px !important;
+            padding-right: 14px !important;
+          }
+        }
+
+        @media (max-width: 640px) {
           .portal-kpi-grid {
             grid-template-columns: 1fr;
+          }
+          .admin-topbar {
+            gap: 10px !important;
+          }
+          .admin-topbar-actions {
+            width: 100%;
+            justify-content: flex-start;
+            gap: 8px !important;
           }
         }
       `}</style>
 
-      {/* Executive Ambient Background Layer (Precision Grid, Soft Auroras & Subtle Light Beams) */}
-      <div className="portal-pro-backdrop" aria-hidden="true">
-        <div className="portal-pro-grid" />
-        <div className="portal-pro-aurora-indigo" />
-        <div className="portal-pro-aurora-violet" />
-        <div className="portal-pro-aurora-sky" />
-        <div className="portal-pro-beam-h1" />
-        <div className="portal-pro-beam-h2" />
-        <div className="portal-pro-beam-v1" />
-      </div>
+      {/* Mobile Sidebar Backdrop */}
+      {mobileNavOpen && (
+        <div
+          onClick={() => setMobileNavOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.48)',
+            backdropFilter: 'blur(3px)',
+            zIndex: 9990
+          }}
+        />
+      )}
 
       {/* Dark Toast Notification Banner (Bottom-Right) */}
       {toast && (
         <div style={{
           position: 'fixed',
-          bottom: '24px',
-          right: '24px',
+          bottom: '20px',
+          right: '16px',
           zIndex: 99999,
-          minWidth: '300px',
-          maxWidth: '420px',
+          minWidth: 'min(300px, calc(100vw - 32px))',
+          maxWidth: 'min(420px, calc(100vw - 32px))',
           background: '#0f172a',
           color: '#ffffff',
           border: '1px solid rgba(255,255,255,0.08)',
@@ -2396,255 +2099,302 @@ export default function TechnikPortal() {
         </div>
       )}
 
-      {/* One Large Frosted Glass Sheet Container */}
-      <div className="portal-glass-sheet">
-        {/* Left Icon Rail Navigation */}
-        <nav className="portal-icon-rail" aria-label="Section navigation">
-          <div>
-            <div className="portal-rail-brand">
-              <div className="portal-brand-logo">
-                <img
-                  src={logoImg}
-                  alt="Technik Olympiad Crest"
-                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                />
+      {/* LEFT ROYAL INDIGO SIDEBAR (MATCHING SCHOOL PORTAL DESIGN WITH CURVED CUTOUT) */}
+      <aside
+        className={`admin-sidebar-aside ${mobileNavOpen ? 'open' : ''}`}
+        style={styles.sidebarAside}
+        aria-label="Administration navigation"
+      >
+        <div style={styles.sidebarDotPattern} />
+
+        <div>
+          {/* Brand Crest */}
+          <div style={styles.sidebarBrandRow}>
+            <div style={styles.sidebarLogoTile}>
+              <img src={logoImg} alt="Technik Olympiad Crest" style={{ width: '28px', height: '28px', objectFit: 'contain' }} />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '1.08rem', fontWeight: 800, color: '#ffffff', letterSpacing: '-0.02em', lineHeight: 1.1 }}>
+                TECHNIK
               </div>
-              <div className="portal-brand-text">
-                <div className="portal-brand-title">
-                  TECHNIK <span style={{ color: '#f97316' }}>OLYMPIAD</span>
-                </div>
-                <div className="portal-brand-subtitle">Administration Portal</div>
+              <div style={{ fontSize: '0.67rem', fontWeight: 700, color: '#c4b5fd', letterSpacing: '0.1em', textTransform: 'uppercase', marginTop: '2px' }}>
+                Admin Portal
               </div>
             </div>
-
-            <div className="portal-rail-section-title">
-              <span>NAVIGATION</span>
-              <span style={{ fontSize: '9px', color: '#818cf8', letterSpacing: '0.08em' }}>6 MODULES</span>
-            </div>
-
             <button
               type="button"
-              onClick={() => handleSwitchTab('pride-nominations')}
-              className={`portal-rail-btn ${activeTab === 'pride-nominations' ? 'active' : ''}`}
-              title="Pride Award Nominated Students"
-              aria-label="Pride Award Nominated Students"
+              className="admin-mobile-menu-btn"
+              onClick={() => setMobileNavOpen(false)}
+              style={{ marginLeft: 'auto', background: 'rgba(255,255,255,0.14)', border: 'none', borderRadius: '8px', padding: '5px', color: '#ffffff', cursor: 'pointer' }}
             >
-              <div className="portal-rail-icon-box" aria-hidden="true">🏆</div>
-              <span className="portal-rail-label">Pride Nominations</span>
-              {pendingPrideCount > 0 ? (
-                <span className="portal-rail-dot" />
-              ) : (
-                <span className="portal-rail-count">{prideNominations.length}</span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSwitchTab('olympiad-registrations')}
-              className={`portal-rail-btn ${activeTab === 'olympiad-registrations' ? 'active' : ''}`}
-              title="Olympiad Registered Students"
-              aria-label="Olympiad Registered Students"
-            >
-              <div className="portal-rail-icon-box" aria-hidden="true">🎓</div>
-              <span className="portal-rail-label">Olympiad Students</span>
-              <span className="portal-rail-count">{olympiadRegistrations.length}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSwitchTab('olympiad-test')}
-              className={`portal-rail-btn ${activeTab === 'olympiad-test' ? 'active' : ''}`}
-              title="Olympiad Test & Proctoring Portal"
-              aria-label="Olympiad Test & Proctoring Portal"
-            >
-              <div className="portal-rail-icon-box" aria-hidden="true">🖥️</div>
-              <span className="portal-rail-label">Test &amp; Proctoring</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSwitchTab('news-events')}
-              className={`portal-rail-btn ${activeTab === 'news-events' ? 'active' : ''}`}
-              title="Latest News & Upcoming Events"
-              aria-label="Latest News & Upcoming Events"
-            >
-              <div className="portal-rail-icon-box" aria-hidden="true">📢</div>
-              <span className="portal-rail-label">News &amp; Events</span>
-              {newsEventsList.length > 0 ? (
-                <span className="portal-rail-count">{newsEventsList.length}</span>
-              ) : (
-                <span className="portal-rail-count">0</span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSwitchTab('admin-users')}
-              className={`portal-rail-btn ${activeTab === 'admin-users' ? 'active' : ''}`}
-              title="Conducting Professionals & Admins"
-              aria-label="Conducting Professionals & Admins"
-            >
-              <div className="portal-rail-icon-box" aria-hidden="true">🛡️</div>
-              <span className="portal-rail-label">Portal Admins</span>
-              <span className="portal-rail-count">{adminUsersList.length}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSwitchTab('study-materials')}
-              className={`portal-rail-btn ${activeTab === 'study-materials' ? 'active' : ''}`}
-              title="Class & Subject Study Materials"
-              aria-label="Class & Subject Study Materials"
-            >
-              <div className="portal-rail-icon-box" aria-hidden="true">📚</div>
-              <span className="portal-rail-label">Study Materials</span>
+              <X size={16} />
             </button>
           </div>
 
-          <div className="portal-rail-footer">
-            <div className="portal-user-badge">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                <div className="portal-user-avatar">
-                  <UserCheck size={16} />
-                </div>
-                <div className="portal-user-meta">
-                  <div className="portal-user-title">Super Admin</div>
-                  <div className="portal-user-status">
-                    <span className="portal-status-dot-green" />
-                    <span>Session Active</span>
-                  </div>
-                </div>
+          <div style={{ padding: '0 22px', marginBottom: '10px', fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.12em', color: 'rgba(221, 214, 254, 0.72)', textTransform: 'uppercase' }}>
+            Navigation • {adminNavItems.length} Modules
+          </div>
+
+          <nav ref={adminNavRef} style={{ position: 'relative', paddingLeft: '16px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <div ref={adminGlidePillRef} className="admin-sidebar-glide-pill" aria-hidden="true" />
+            {adminNavItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  data-nav-id={item.id}
+                  type="button"
+                  onClick={() => handleSwitchTab(item.id)}
+                  className={`admin-sidebar-nav-btn ${isActive ? 'admin-sidebar-nav-btn-active' : ''}`}
+                  title={item.label}
+                  aria-label={item.label}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                    <Icon
+                      size={18}
+                      color={isActive ? '#2e1065' : '#ddd6fe'}
+                      style={{
+                        transition: 'color 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)',
+                        transform: isActive ? 'scale(1.06)' : 'scale(1)',
+                        flexShrink: 0
+                      }}
+                    />
+                    <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {item.label}
+                    </span>
+                  </span>
+                  {item.alertDot ? (
+                    <span
+                      style={{
+                        width: 9,
+                        height: 9,
+                        borderRadius: '50%',
+                        background: '#fbbf24',
+                        boxShadow: '0 0 8px rgba(251, 191, 36, 0.85)',
+                        flexShrink: 0
+                      }}
+                    />
+                  ) : item.badge !== undefined ? (
+                    <span
+                      style={{
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        fontSize: '0.72rem',
+                        fontWeight: 800,
+                        background: isActive ? '#ede9fe' : 'rgba(255,255,255,0.14)',
+                        color: isActive ? '#2e1065' : '#ffffff',
+                        flexShrink: 0
+                      }}
+                    >
+                      {item.badge}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Bottom Session Card */}
+        <div style={styles.sidebarFooterCard}>
+          <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#c4b5fd', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+            Conducting Console
+          </div>
+          <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#ffffff', margin: '3px 0 8px' }}>
+            Super Admin
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.72rem', color: '#86efac', fontWeight: 700, marginBottom: '12px' }}>
+            <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#4ade80', boxShadow: '0 0 8px #4ade80' }} />
+            Session Active • {adminNavItems.length} Modules
+          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '7px',
+              padding: '8px 12px',
+              borderRadius: '10px',
+              border: '1px solid rgba(255, 255, 255, 0.2)',
+              background: 'rgba(255, 255, 255, 0.1)',
+              color: '#ffffff',
+              fontWeight: 700,
+              fontSize: '0.78rem',
+              cursor: 'pointer'
+            }}
+          >
+            <LogOut size={14} /> Sign Out
+          </button>
+        </div>
+      </aside>
+
+      {/* RIGHT WORKSPACE CANVAS (#f4f5fa) */}
+      <div style={styles.mainCanvas} className="admin-main-canvas">
+        {/* TOP UTILITY BAR */}
+        <header style={styles.topUtilityBar} className="admin-topbar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <button
+              type="button"
+              className="admin-mobile-menu-btn"
+              onClick={() => setMobileNavOpen(true)}
+              style={{
+                padding: '8px',
+                borderRadius: '10px',
+                border: '1px solid #e2e8f0',
+                background: '#ffffff',
+                color: '#09090b',
+                cursor: 'pointer'
+              }}
+            >
+              <Menu size={20} />
+            </button>
+            <div>
+              <h2 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 800, color: '#1e1b4b', letterSpacing: '-0.02em' }}>
+                {activeAdminNavLabel}
+              </h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.74rem', color: '#64748b', fontWeight: 600 }}>
+                <Link to="/" style={{ color: '#4f46e5', textDecoration: 'none', fontWeight: 700 }}>Home</Link>
+                <span>&gt;</span>
+                <span>Administration Portal</span>
+                <span>&gt;</span>
+                <span style={{ color: '#1e1b4b', fontWeight: 700 }}>{activeAdminNavLabel}</span>
               </div>
-              <button
-                type="button"
-                onClick={handleLogout}
-                title="Sign out"
-                aria-label="Sign out"
-                style={{
-                  width: '30px',
-                  height: '30px',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(255, 255, 255, 0.12)',
-                  background: 'rgba(255, 255, 255, 0.06)',
-                  color: '#cbd5e1',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  flexShrink: 0
-                }}
-              >
-                <LogOut size={14} />
-              </button>
             </div>
           </div>
-        </nav>
 
-        {/* Main Content Area */}
-        <main className="portal-main-content">
-          {/* Header Action Bar */}
-          <header style={{ ...styles.headerCard, paddingBottom: '14px' }}>
-            <div className="portal-header-row" style={{ justifyContent: 'flex-end' }}>
-              {/* Action Buttons: "+ Add news / event", "+ Add user" & "Sign out" */}
-              <div className="portal-header-actions">
-                <button
-                  onClick={handleOpenAddNewsEvent}
-                  className="portal-header-btn-outline"
-                  style={styles.addNewsHeaderBtn}
-                >
-                  <Megaphone size={15} />
-                  <span>+ Add news / event</span>
-                </button>
+          {/* Right Actions + Avatar + Sign Out */}
+          <div className="admin-topbar-actions" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={handleOpenAddNewsEvent}
+              className="portal-header-btn-outline"
+              style={styles.addNewsHeaderBtn}
+            >
+              <Megaphone size={15} />
+              <span>+ Add news / event</span>
+            </button>
 
-                <button
-                  onClick={openAddUserModal}
-                  className="portal-header-btn-primary"
-                  style={styles.addUserHeaderBtn}
-                >
-                  <UserPlus size={15} />
-                  <span>+ Add user</span>
-                </button>
+            <button
+              type="button"
+              onClick={openAddUserModal}
+              className="portal-header-btn-primary"
+              style={styles.addUserHeaderBtn}
+            >
+              <UserPlus size={15} />
+              <span>+ Add user</span>
+            </button>
 
-                <button
-                  onClick={handleLogout}
-                  className="portal-header-btn-ghost"
-                  style={styles.signOutHeaderBtn}
-                >
-                  <LogOut size={15} />
-                  <span>Sign out</span>
-                </button>
-              </div>
-            </div>
-          </header>
-
-          {/* 4 Compact Small KPI Metric Cards */}
-          <section className="portal-kpi-grid" aria-label="Portal statistics">
-            <div className="portal-kpi-card">
-              <div className="portal-kpi-top">
-                <span className="portal-kpi-label">Pride award nominations</span>
-                <div className="portal-kpi-icon kpi-icon-indigo"><Trophy size={14} /></div>
-              </div>
-              <div className="portal-kpi-num">{totalPrideCount}</div>
-              <div className={`portal-kpi-badge ${pendingPrideCount > 0 ? 'kpi-badge-amber' : 'kpi-badge-emerald'}`}>
-                {pendingPrideCount > 0 ? `${pendingPrideCount} pending review` : 'All reviewed'}
-              </div>
+            <div
+              title="Active Modules"
+              style={{
+                position: 'relative',
+                width: 40,
+                height: 40,
+                borderRadius: '14px',
+                background: '#ffffff',
+                border: '1px solid #e5e7f3',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#3b13a1',
+                boxShadow: '0 4px 12px rgba(61, 19, 163, 0.06)'
+              }}
+            >
+              <Bell size={18} />
+              <span style={{ position: 'absolute', top: -5, right: -5, background: '#4f46e5', color: '#ffffff', borderRadius: '999px', fontSize: '0.64rem', fontWeight: 800, padding: '1px 5px', border: '2px solid #f4f5fa' }}>
+                {adminNavItems.length}
+              </span>
             </div>
 
-            <div className="portal-kpi-card">
-              <div className="portal-kpi-top">
-                <span className="portal-kpi-label">Olympiad registered students</span>
-                <div className="portal-kpi-icon kpi-icon-emerald"><UserCheck size={14} /></div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', background: '#ffffff', padding: '5px 12px 5px 6px', borderRadius: '999px', border: '1px solid #e5e7f3', boxShadow: '0 4px 12px rgba(61, 19, 163, 0.06)' }}>
+              <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'linear-gradient(135deg, #4f46e5 0%, #9333ea 100%)', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '0.84rem' }}>
+                <UserCheck size={15} />
               </div>
-              <div className="portal-kpi-num">{totalOlympiadCount}</div>
-              <div className="portal-kpi-badge kpi-badge-emerald">Active registry</div>
+              <div style={{ lineHeight: 1.15 }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: 800, color: '#0f172a' }}>Super Admin</div>
+                <div style={{ fontSize: '0.67rem', fontWeight: 700, color: '#4f46e5' }}>Conducting Lead</div>
+              </div>
             </div>
 
-            <div className="portal-kpi-card">
-              <div className="portal-kpi-top">
-                <span className="portal-kpi-label">News &amp; event updates</span>
-                <div className="portal-kpi-icon kpi-icon-blue"><BellRing size={14} /></div>
-              </div>
-              <div className="portal-kpi-num">{newsEventsList.length}</div>
-              <div className="portal-kpi-badge kpi-badge-blue">{totalNewsCount} news • {totalEventsCount} events</div>
-            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="admin-signout-btn"
+              style={{
+                background: '#fef2f2',
+                border: '1px solid #fecaca',
+                color: '#b91c1c',
+                padding: '0.5rem 0.95rem',
+                borderRadius: '12px',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                transition: 'all 0.2s ease'
+              }}
+            >
+              <LogOut size={14} /> Sign Out
+            </button>
+          </div>
+        </header>
 
-            <div className="portal-kpi-card">
-              <div className="portal-kpi-top">
-                <span className="portal-kpi-label">Conducting professionals</span>
-                <div className="portal-kpi-icon kpi-icon-purple"><Users size={14} /></div>
-              </div>
-              <div className="portal-kpi-num">{adminUsersList.length}</div>
-              <div className="portal-kpi-badge kpi-badge-purple">Verified conductors</div>
-            </div>
-          </section>
-
+        {/* Main Body Wrap */}
+        <main style={{ padding: '0 28px 40px' }} className="admin-body-wrap">
+          <div key={activeTab} className="portal-tab-panel-enter">
           {/* Section Heading (omitted for olympiad-test since OlympiadTestManager renders its own portal header) */}
           {activeTab !== 'olympiad-test' && (
             <div style={styles.sectionHeader} className="portal-anim-fade">
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                 <span style={{ fontSize: '22px', lineHeight: 1 }} aria-hidden="true">
+                  {activeTab === 'dashboard' && '📊'}
                   {activeTab === 'pride-nominations' && '🏆'}
                   {activeTab === 'olympiad-registrations' && '🎓'}
                   {activeTab === 'news-events' && '📢'}
                   {activeTab === 'admin-users' && '🛡️'}
                   {activeTab === 'study-materials' && '📚'}
+                  {activeTab === 'school-access' && '🏫'}
                 </span>
                 <h2 style={styles.sectionTitle}>
+                  {activeTab === 'dashboard' && 'Technik Olympiad Overview Dashboard'}
                   {activeTab === 'pride-nominations' && `Pride award nominated students (${totalPrideCount})`}
                   {activeTab === 'olympiad-registrations' && `Olympiad registered students (${totalOlympiadCount})`}
                   {activeTab === 'news-events' && `Latest news & upcoming events updates (${newsEventsList.length})`}
                   {activeTab === 'admin-users' && `Conducting professionals & admins (${adminUsersList.length})`}
                   {activeTab === 'study-materials' && 'Class & subject curriculum materials (PDF)'}
+                  {activeTab === 'school-access' && 'School Access Management'}
                 </h2>
               </div>
               <p style={styles.sectionDesc}>
+                {activeTab === 'dashboard' && 'Executive overview of registered partner schools, previous-year school growth, Olympiad students, Pride nominations, and portal operations.'}
                 {activeTab === 'pride-nominations' && 'Review school submissions, examine achievement proof files, and issue awards.'}
                 {activeTab === 'olympiad-registrations' && 'Review verified student candidates, competition tracks, and exam center allocations.'}
                 {activeTab === 'news-events' && 'Add, update, publish and manage announcements that appear live on the website cards.'}
                 {activeTab === 'admin-users' && 'Authorized administrators and exam conducting officers. Soft delete & portal-only roles supported.'}
                 {activeTab === 'study-materials' && 'Upload protected PDF curriculum materials by class and subject for read-only, TECHNIK-watermarked viewing in school portals.'}
+                {activeTab === 'school-access' && 'Control registered school permissions: schools start with All Students & Academic access; unlock Olympiad Registration and Pride Award nominations here.'}
               </p>
             </div>
+          )}
+
+          {/* TAB CONTENT 0: ADMINISTRATION DASHBOARD */}
+          {activeTab === 'dashboard' && (
+            <TechnikDashboard
+              schoolsList={schoolsList}
+              totalPrideCount={totalPrideCount}
+              pendingPrideCount={pendingPrideCount}
+              totalOlympiadCount={totalOlympiadCount}
+              newsEventsCount={newsEventsList.length}
+              totalNewsCount={totalNewsCount}
+              totalEventsCount={totalEventsCount}
+              adminUsersCount={adminUsersList.length}
+              onNavigateTab={handleSwitchTab}
+            />
           )}
 
           {/* Filter Control Bar for News & Events */}
@@ -3427,6 +3177,16 @@ export default function TechnikPortal() {
             <AdminStudyMaterialsManager adminEmail={loginEmail} />
           )}
 
+          {/* TAB CONTENT 7: SCHOOL ACCESS MANAGEMENT */}
+          {activeTab === 'school-access' && (
+            <AdminSchoolAccessManager
+              initialSchools={schoolsList}
+              onShowToast={showToast}
+              onSchoolsLoaded={setSchoolsList}
+            />
+          )}
+          </div>
+
         </main>
       </div>
 
@@ -4074,10 +3834,89 @@ const styles = {
   pageBackground: {
     minHeight: '100vh',
     width: '100%',
+    display: 'flex',
     padding: 0,
     margin: 0,
     fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
-    backgroundColor: '#f5f7fb',
+    background: 'linear-gradient(180deg, #3b139e 0%, #240c63 32%, #11082b 66%, #050507 100%)',
+    color: '#0f172a',
+    colorScheme: 'light',
+    overflowX: 'clip',
+  },
+  sidebarAside: {
+    position: 'fixed',
+    top: 0,
+    left: 0,
+    bottom: 0,
+    width: '264px',
+    height: '100vh',
+    flexShrink: 0,
+    background: 'linear-gradient(180deg, #3b139e 0%, #240c63 32%, #11082b 66%, #050507 100%)',
+    color: '#ffffff',
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'space-between',
+    padding: '26px 0 22px 0',
+    overflowY: 'auto',
+    overflowX: 'hidden',
+    zIndex: 9980,
+  },
+  sidebarDotPattern: {
+    position: 'absolute',
+    bottom: '14px',
+    left: '14px',
+    width: '90px',
+    height: '60px',
+    backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.25) 1.5px, transparent 1.5px)',
+    backgroundSize: '11px 11px',
+    pointerEvents: 'none',
+  },
+  sidebarBrandRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '12px',
+    padding: '0 22px 24px',
+  },
+  sidebarLogoTile: {
+    width: '44px',
+    height: '44px',
+    borderRadius: '14px',
+    background: '#ffffff',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    boxShadow: '0 10px 24px rgba(15, 23, 42, 0.24)',
+    flexShrink: 0,
+  },
+  sidebarFooterCard: {
+    position: 'relative',
+    zIndex: 2,
+    margin: '18px 18px 0',
+    padding: '14px 16px',
+    borderRadius: '16px',
+    background: 'rgba(255, 255, 255, 0.09)',
+    border: '1px solid rgba(255, 255, 255, 0.16)',
+    backdropFilter: 'blur(8px)',
+  },
+  mainCanvas: {
+    flex: 1,
+    minWidth: 0,
+    marginLeft: '264px',
+    minHeight: '100vh',
+    background: '#f4f5fa',
+    borderTopLeftRadius: '30px',
+    borderBottomLeftRadius: '30px',
+    boxShadow: '-12px 0 36px rgba(15, 23, 42, 0.16)',
+    display: 'flex',
+    flexDirection: 'column',
+  },
+  topUtilityBar: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '16px',
+    padding: '20px 28px 16px',
+    flexWrap: 'wrap',
   },
   headerCard: {
     background: 'transparent',
@@ -4153,7 +3992,7 @@ const styles = {
     transition: 'all 0.2s ease',
   },
   addUserHeaderBtn: {
-    background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
+    background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
     color: '#ffffff',
     border: 'none',
     padding: '0.65rem 1.2rem',
@@ -4164,7 +4003,7 @@ const styles = {
     display: 'inline-flex',
     alignItems: 'center',
     gap: '0.45rem',
-    boxShadow: '0 8px 20px -4px rgba(99, 102, 241, 0.45)',
+    boxShadow: '0 8px 20px -4px rgba(79, 70, 229, 0.42)',
     transition: 'all 0.2s ease',
   },
   signOutHeaderBtn: {

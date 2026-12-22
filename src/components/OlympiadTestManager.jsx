@@ -2048,7 +2048,7 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
             {rosterViewMode === 'live-grid' && (
               <div style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))',
                 gap: '16px',
                 marginTop: '16px'
               }}>
@@ -3236,7 +3236,7 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
               {/* Presets Row */}
               <div style={{ marginBottom: '16px' }}>
                 <label style={styles.formLabel}>Or Select Built-in Preset Template</label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '10px' }}>
                   <button
                     type="button"
                     onClick={() => {
@@ -3367,7 +3367,7 @@ export default function OlympiadTestManager({ registeredStudents = [], onShowToa
               {/* Top Result Stats Bar */}
               <div style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(4, 1fr)',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 135px), 1fr))',
                 gap: '10px',
                 marginBottom: '18px'
               }}>
@@ -3695,8 +3695,8 @@ const styles = {
     border: '1px solid #e2e8f0',
     borderRadius: '8px',
     padding: '8px 12px',
-    flex: 1,
-    minWidth: '260px'
+    flex: '1 1 220px',
+    minWidth: 0
   },
   searchInput: {
     border: 'none',
@@ -3717,7 +3717,7 @@ const styles = {
   },
   testsGrid: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
     gap: '18px'
   },
   testCard: {
@@ -4105,7 +4105,7 @@ const styles = {
   },
   formRow: {
     display: 'grid',
-    gridTemplateColumns: '1fr 1fr',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
     gap: '14px'
   },
   formLabel: {
@@ -4181,7 +4181,7 @@ const styles = {
   },
   optionsGrid: {
     display: 'grid',
-    gridTemplateColumns: '1fr 1fr',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
     gap: '10px',
     marginTop: '10px'
   },

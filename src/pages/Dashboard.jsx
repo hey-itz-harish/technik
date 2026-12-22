@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Award, Calendar, FileDown, Lock, ShieldCheck, Sparkles, BookOpen, Compass, Plus, Zap } from 'lucide-react';
-import { getStudentAcademicReportsApi } from '../services/api';
+import { Link, useNavigate } from 'react-router-dom';
+import { Award, Calendar, FileDown, Lock, ShieldCheck, Sparkles, BookOpen, Compass, Plus, Zap, LogOut } from 'lucide-react';
+import { getStudentAcademicReportsApi, logoutUserApi } from '../services/api';
 
 /**
  * ============================================================================
@@ -29,6 +29,7 @@ import { getStudentAcademicReportsApi } from '../services/api';
  * ============================================================================
  */
 export default function Dashboard({ registrations = [] }) {
+  const navigate = useNavigate();
   const [activeRegId, setActiveRegId] = useState(registrations.length > 0 ? registrations[0].id : null);
   const [academicReports, setAcademicReports] = useState([]);
   const [academicPerformance, setAcademicPerformance] = useState([]);
@@ -71,11 +72,82 @@ export default function Dashboard({ registrations = [] }) {
     color: t.understanding_level === 'STRONG' ? 'var(--success)' : t.understanding_level === 'DEVELOPING' ? 'var(--accent)' : 'var(--gold)'
   }));
 
+  /**
+   * ============================================================================
+   * Function      : handleLogout
+   * Module / Part : Student Portal Sign Out Handler (Dashboard.jsx)
+   * Used In Pages : /dashboard (Dashboard.jsx)
+   * Description   : Signs the student out of the Student Portal by invalidating
+   *                 backend cookies, clearing student sessionStorage keys, and
+   *                 redirecting cleanly to the Student tab on the Login page.
+   * Parameters    : None
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Calls logoutUserApi asynchronously without blocking redirect.
+   *   - Condition 2: Removes technik_student_authenticated, technik_student_id, technik_student_details, technik_access_token, and technik_csrf_token.
+   *   - Condition 3: Redirects directly to `/login?role=student` with replace=true.
+   * Side Effects  : Calls POST /api/auth/logout, clears sessionStorage keys, navigates to `/login?role=student`.
+   * ============================================================================
+   */
+  const handleLogout = () => {
+    logoutUserApi().catch(() => {});
+    sessionStorage.removeItem('technik_student_authenticated');
+    sessionStorage.removeItem('technik_student_id');
+    sessionStorage.removeItem('technik_student_details');
+    sessionStorage.removeItem('technik_access_token');
+    sessionStorage.removeItem('technik_csrf_token');
+    navigate('/login?role=student', { replace: true });
+  };
+
   return (
     <div style={styles.page}>
-      <header className="container" style={styles.header}>
-        <h1 style={styles.title}>Student <span className="text-gradient">Dashboard</span></h1>
-        <p style={styles.subtitle}>Track your qualifiers, monitor skill growth graphs, view exam schedules, and download unlocked awards.</p>
+      <style>{`
+        @keyframes studentTabEnter {
+          from {
+            opacity: 0;
+            transform: translate3d(0, 8px, 0);
+          }
+          to {
+            opacity: 1;
+            transform: none;
+          }
+        }
+        .student-tab-panel-enter {
+          animation: studentTabEnter 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+          display: flex;
+          flex-direction: column;
+          gap: 2rem;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .student-tab-panel-enter {
+            animation: none !important;
+          }
+        }
+      `}</style>
+      <header className="container" style={{ ...styles.header, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+        <div>
+          <h1 style={styles.title}>Student <span className="text-gradient">Dashboard</span></h1>
+          <p style={styles.subtitle}>Track your qualifiers, monitor skill growth graphs, view exam schedules, and download unlocked awards.</p>
+        </div>
+        <button
+          type="button"
+          onClick={handleLogout}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '7px',
+            padding: '0.55rem 1.05rem',
+            borderRadius: '10px',
+            border: '1px solid #fecaca',
+            background: '#fef2f2',
+            color: '#b91c1c',
+            fontWeight: 700,
+            fontSize: '0.84rem',
+            cursor: 'pointer'
+          }}
+        >
+          <LogOut size={15} /> Sign Out
+        </button>
       </header>
 
       <main className="container">
@@ -128,6 +200,7 @@ export default function Dashboard({ registrations = [] }) {
                 </div>
               )}
 
+              <div key={activeReg.id} className="student-tab-panel-enter">
               {/* Progress Stage Tracker Card */}
               <div className="glass-card" style={styles.progressCard}>
                 <div style={styles.cardHeader}>
@@ -264,6 +337,7 @@ export default function Dashboard({ registrations = [] }) {
                     );
                   })}
                 </div>
+              </div>
               </div>
             </div>
 
@@ -518,7 +592,7 @@ const styles = {
     fontWeight: 600,
     fontSize: '0.85rem',
     whiteSpace: 'nowrap',
-    transition: 'all var(--transition-fast)',
+    transition: 'all 0.28s cubic-bezier(0.22, 1, 0.36, 1)',
   },
   progressCard: {
     padding: '2.5rem',

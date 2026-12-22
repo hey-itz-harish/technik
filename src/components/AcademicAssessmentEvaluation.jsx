@@ -38,24 +38,28 @@ import {
   deleteAcademicAssessmentApi
 } from '../services/api';
 import AcademicIntelligenceWorkspace from './AcademicIntelligenceWorkspace';
+import SchoolStudyMaterials from './SchoolStudyMaterials';
 
 /**
  * ============================================================================
  * Function      : AcademicAssessmentEvaluation
- * Module / Part : AcademicAssessmentEvaluation Component
- * Used In Pages : /schools (Schools.jsx)
- * Description   : School portal component for managing academic assessments, AI-scraped question papers, 6-property answer sheet evaluation grids, and student promote/debar workflows.
- * Parameters    : Props { schoolProfile, enrolledStudents = [] } and internal React state hooks
- * Returns       : Rendered JSX for either AcademicIntelligenceWorkspace (v2) or legacy V1 assessment views and modals
+ * Module / Part : AcademicAssessmentEvaluation Component (Academic Hub)
+ * Used In Pages : /schools (Schools.jsx -> Academic tab)
+ * Description   : School portal Academic hub unifying the AI Learning Intelligence Platform (Stages 1–10), Quick Grid Worksheets (Legacy V1), and protected LMS Study Materials library inside one tabbed workspace.
+ * Parameters    : Props { schoolProfile, enrolledStudents = [], initialMode = 'v2' } and internal React state hooks
+ * Returns       : Rendered JSX for AcademicIntelligenceWorkspace ('v2'), legacy V1 assessment views ('v1'), or SchoolStudyMaterials ('lms')
  * Conditions    :
- *   - Condition 1: Renders AcademicIntelligenceWorkspace when platformMode === 'v2', otherwise legacy V1 UI
- *   - Condition 2: Switches sub-views between 'list', 'create', and 'detail' (requires activeAssessment)
- *   - Condition 3: Conditionally renders loading spinners, empty states, grading modal, and promote/debar modal
- * Side Effects  : Fetches school assessments on schoolProfile?.id change and executes assessment CRUD/evaluation API calls
+ *   - Condition 1: Renders AcademicIntelligenceWorkspace when platformMode === 'v2'
+ *   - Condition 2: Renders SchoolStudyMaterials when platformMode === 'lms'
+ *   - Condition 3: Otherwise renders legacy V1 assessment workflows ('list' | 'create' | 'detail') and grading/action modals
+ * Side Effects  : Fetches school assessments on schoolProfile?.id change and executes assessment CRUD/evaluation or LMS API calls
  * ============================================================================
  */
-export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledStudents = [] }) {
-  const [platformMode, setPlatformMode] = useState('v2');
+export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledStudents = [], initialMode = 'lms' }) {
+  const [platformMode, setPlatformMode] = useState(() => (
+    initialMode === 'v1' || initialMode === 'v2' ? initialMode : 'lms'
+  ));
+  const [underWorkModal, setUnderWorkModal] = useState({ open: false, action: '' });
   // Navigation / sub-view state: 'list' | 'create' | 'detail'
   const [view, setView] = useState('list');
   const [assessments, setAssessments] = useState([]);
@@ -106,6 +110,30 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
     return Array.from(set).sort();
   }, [enrolledStudents]);
 
+  /**
+   * ============================================================================
+   * Function      : triggerUnderWorkAlert
+   * Module / Part : AcademicAssessmentEvaluation Maintenance Alert Helper
+   * Used In Pages : /schools (AcademicAssessmentEvaluation.jsx & AcademicIntelligenceWorkspace.jsx)
+   * Description   : Displays an interactive alert modal notifying the school user
+   *                 that assessment conduction is currently under work whenever any
+   *                 assessment API or action is triggered under the V1/V2 assessment tabs.
+   * Parameters    : actionLabel (string, optional) - Name of triggered action
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Sets underWorkModal { open: true, action } with fallback description.
+   *   - Condition 2: Triggered for API requests under AI Learning Intelligence (V2) and Quick Grid Worksheets (V1).
+   *   - Condition 3: Does not affect LMS Study Materials mode ('lms').
+   * Side Effects  : Opens styled alertdialog modal in the Academic hub.
+   * ============================================================================
+   */
+  const triggerUnderWorkAlert = (actionLabel = 'Assessment conduction') => {
+    setUnderWorkModal({
+      open: true,
+      action: actionLabel || 'Assessment conduction'
+    });
+  };
+
   // Load assessments for current school
   /**
    * ============================================================================
@@ -116,10 +144,10 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
    * Parameters    : None (reads schoolProfile?.id from component scope)
    * Returns       : Promise<void> updating assessments and loadingAssessments state
    * Conditions    :
-   *   - Condition 1: Falls back to empty string if schoolProfile?.id is undefined
-   *   - Condition 2: Updates assessments state only when res && res.assessments is present
-   *   - Condition 3: Logs errors to console and clears loadingAssessments in finally block
-   * Side Effects  : Calls getAcademicAssessmentsApi, updates React state, logs to console.error on failure
+   *   - Condition 1: Only executes when platformMode === 'v1' so LMS mode stays silent
+   *   - Condition 2: Updates assessments state when res && res.assessments is present
+   *   - Condition 3: Surfaces under-work notice banner/alert on failure and clears loadingAssessments
+   * Side Effects  : Calls getAcademicAssessmentsApi when in V1 mode, updates React state
    * ============================================================================
    */
   const fetchAssessments = async () => {
@@ -130,15 +158,18 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
         setAssessments(res.assessments);
       }
     } catch (err) {
-      console.error('Failed to load academic assessments:', err);
+      setCreateError('Assessment conduction is under work.');
+      triggerUnderWorkAlert('Loading academic assessments');
     } finally {
       setLoadingAssessments(false);
     }
   };
 
   useEffect(() => {
-    fetchAssessments();
-  }, [schoolProfile?.id]);
+    if (platformMode === 'v1') {
+      fetchAssessments();
+    }
+  }, [schoolProfile?.id, platformMode]);
 
   // Load student evaluations for selected assessment
   /**
@@ -152,8 +183,8 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
    * Conditions    :
    *   - Condition 1: Passes asmId and current statusFilter to getAssessmentStudentsApi
    *   - Condition 2: Updates assessmentStudents state only when res && res.students is returned
-   *   - Condition 3: Logs errors to console and resets loadingStudents to false in finally block
-   * Side Effects  : Calls getAssessmentStudentsApi, updates React state, logs to console.error on failure
+   *   - Condition 3: Triggers under-work alert on error and resets loadingStudents in finally block
+   * Side Effects  : Calls getAssessmentStudentsApi, triggers under-work alert on failure
    * ============================================================================
    */
   const fetchStudentsForAssessment = async (asmId) => {
@@ -164,7 +195,7 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
         setAssessmentStudents(res.students);
       }
     } catch (err) {
-      console.error('Failed to load assessment students:', err);
+      triggerUnderWorkAlert('Fetching assessment students');
     } finally {
       setLoadingStudents(false);
     }
@@ -273,23 +304,9 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
       formData.append('schoolId', schoolProfile.id);
     }
 
-    try {
-      setIsSubmitting(true);
-      const res = await createAcademicAssessmentApi(formData);
-      setIsSubmitting(false);
-
-      if (res && res.success) {
-        setCreateSuccess(res.message || 'Academic assessment created and students mapped successfully!');
-        setCreatedSummary(res);
-        // Refresh assessments list
-        fetchAssessments();
-      } else {
-        setCreateError(res?.error || 'Failed to create assessment.');
-      }
-    } catch (err) {
-      setIsSubmitting(false);
-      setCreateError(err.message || 'Error uploading document and parsing questions.');
-    }
+    setCreateError('Assessment conduction is under work.');
+    triggerUnderWorkAlert('Create Academic Assessment');
+    return;
   };
 
   // Open Grading Drawer with 6-Property Grid
@@ -396,40 +413,7 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
    */
   const handleSaveEvaluation = async () => {
     if (!gradingStudent || !activeAssessment) return;
-    try {
-      setIsSavingEvaluation(true);
-      const res = await evaluateStudentAssessmentApi(activeAssessment.id, {
-        studentId: gradingStudent.student_id,
-        gridData: gradingGrid,
-        evaluatorNotes: evaluatorNotes
-      });
-      setIsSavingEvaluation(false);
-
-      if (res && res.success) {
-        setEvalSuccessMsg(`Evaluation Saved! Scored ${res.obtained_marks} / ${res.total_marks} (${res.percentage}%).`);
-        // Update local list
-        setAssessmentStudents((prev) =>
-          prev.map((s) =>
-            s.student_id === gradingStudent.student_id
-              ? {
-                  ...s,
-                  status: 'Evaluated',
-                  obtained_marks: res.obtained_marks,
-                  percentage: res.percentage,
-                  grid_data: gradingGrid,
-                  evaluator_notes: evaluatorNotes
-                }
-              : s
-          )
-        );
-        setTimeout(() => {
-          setGradingStudent(null);
-        }, 1200);
-      }
-    } catch (err) {
-      setIsSavingEvaluation(false);
-      alert('Failed to save evaluation: ' + err.message);
-    }
+    triggerUnderWorkAlert('Save Student Answer Grid Evaluation');
   };
 
   // Open Promote / Debar Modal
@@ -475,50 +459,8 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
    */
   const handleConfirmAction = async () => {
     if (!actionStudent || !activeAssessment) return;
-    setIsPerformingAction(true);
-    try {
-      if (actionType === 'promote') {
-        const res = await promoteStudentAssessmentApi(activeAssessment.id, {
-          studentId: actionStudent.student_id,
-          promoteNextGrade,
-          nextGrade: nextGradeValue,
-          remarks: actionRemarks
-        });
-        if (res && res.success) {
-          setAssessmentStudents((prev) =>
-            prev.map((s) =>
-              s.student_id === actionStudent.student_id
-                ? { ...s, status: 'Promoted', class: promoteNextGrade && nextGradeValue ? nextGradeValue : s.class }
-                : s
-            )
-          );
-        }
-      } else if (actionType === 'debar') {
-        if (!debarReason.trim()) {
-          alert('Please enter an official reason for debarment.');
-          setIsPerformingAction(false);
-          return;
-        }
-        const res = await debarStudentAssessmentApi(activeAssessment.id, {
-          studentId: actionStudent.student_id,
-          debarReason
-        });
-        if (res && res.success) {
-          setAssessmentStudents((prev) =>
-            prev.map((s) =>
-              s.student_id === actionStudent.student_id
-                ? { ...s, status: 'Debarred', debar_reason: debarReason }
-                : s
-            )
-          );
-        }
-      }
-      setIsPerformingAction(false);
-      setActionStudent(null);
-    } catch (err) {
-      setIsPerformingAction(false);
-      alert('Action failed: ' + err.message);
-    }
+    setActionStudent(null);
+    triggerUnderWorkAlert(actionType === 'promote' ? 'Promote Student Assessment' : 'Debar Student Assessment');
   };
 
   // Batch Promote / Debar
@@ -538,31 +480,7 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
    * ============================================================================
    */
   const handleBatchAction = async (action) => {
-    if (selectedStudentIds.length === 0) {
-      alert('Please select at least one student.');
-      return;
-    }
-    const confirmMsg =
-      action === 'promote'
-        ? `Are you sure you want to promote ${selectedStudentIds.length} selected students?`
-        : `Are you sure you want to debar ${selectedStudentIds.length} selected students?`;
-    if (!window.confirm(confirmMsg)) return;
-
-    try {
-      const reason = action === 'debar' ? prompt('Enter debarment reason for selected students:') || 'Batch Debarred' : '';
-      const res = await batchActionAssessmentApi(activeAssessment.id, {
-        studentIds: selectedStudentIds,
-        action,
-        debarReason: reason
-      });
-      if (res && res.success) {
-        alert(res.message);
-        fetchStudentsForAssessment(activeAssessment.id);
-        setSelectedStudentIds([]);
-      }
-    } catch (err) {
-      alert('Batch action failed: ' + err.message);
-    }
+    triggerUnderWorkAlert(action === 'promote' ? 'Batch Promote Students' : 'Batch Debar Students');
   };
 
   // Export Grid to CSV
@@ -674,19 +592,7 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
    */
   const handleDeleteAssessment = async (asmId, e) => {
     e.stopPropagation();
-    if (!window.confirm('Are you sure you want to delete this assessment and all student evaluations?')) return;
-    try {
-      const res = await deleteAcademicAssessmentApi(asmId);
-      if (res && res.success) {
-        setAssessments((prev) => prev.filter((a) => a.id !== asmId));
-        if (activeAssessment?.id === asmId) {
-          setView('list');
-          setActiveAssessment(null);
-        }
-      }
-    } catch (err) {
-      alert('Delete failed: ' + err.message);
-    }
+    triggerUnderWorkAlert('Delete Academic Assessment');
   };
 
   // Filtered Students List
@@ -708,39 +614,201 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
   const totalStudentsDebarred = assessments.reduce((sum, a) => sum + (a.debarred_students || 0), 0);
 
   const modeBar = (
-    <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' }}>
-      <button
-        type="button"
-        onClick={() => setPlatformMode('v2')}
+    <>
+      <style>{`
+        @keyframes academicTabEnter {
+          from {
+            opacity: 0;
+            transform: translate3d(0, 8px, 0);
+          }
+          to {
+            opacity: 1;
+            transform: none;
+          }
+        }
+        .academic-tab-panel-enter {
+          animation: academicTabEnter 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .academic-tab-panel-enter {
+            animation: none !important;
+          }
+        }
+      `}</style>
+      <div
         style={{
-          padding: '8px 14px',
-          borderRadius: '8px',
-          border: platformMode === 'v2' ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.25)',
-          background: platformMode === 'v2' ? 'rgba(14,165,233,0.2)' : 'rgba(15,23,42,0.7)',
-          color: '#f8fafc',
-          fontWeight: 600,
-          fontSize: '0.84rem',
-          cursor: 'pointer'
+          display: 'inline-flex',
+          gap: '6px',
+          marginBottom: '20px',
+          flexWrap: 'wrap',
+          padding: '6px',
+          borderRadius: '14px',
+          background: '#ffffff',
+          border: '1px solid #dbeafe',
+          boxShadow: '0 8px 24px -10px rgba(79, 70, 229, 0.14)',
+          maxWidth: '100%',
+          colorScheme: 'light'
         }}
       >
-        AI Learning Intelligence Platform (Stages 1–10)
-      </button>
-      <button
-        type="button"
-        onClick={() => setPlatformMode('v1')}
+        <button
+          type="button"
+          onClick={() => setPlatformMode('lms')}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '7px',
+            padding: '9px 16px',
+            borderRadius: '10px',
+            border: platformMode === 'lms' ? '1px solid #e11d48' : '1px solid transparent',
+            background: platformMode === 'lms' ? 'linear-gradient(135deg, #e11d48 0%, #be123c 100%)' : 'transparent',
+            color: platformMode === 'lms' ? '#ffffff' : '#475569',
+            fontWeight: 700,
+            fontSize: '0.84rem',
+            cursor: 'pointer',
+            boxShadow: platformMode === 'lms' ? '0 6px 16px -4px rgba(225, 29, 72, 0.4)' : 'none',
+            transition: 'all 0.28s cubic-bezier(0.22, 1, 0.36, 1)'
+          }}
+        >
+          <BookOpen size={14} color={platformMode === 'lms' ? '#ffffff' : '#e11d48'} />
+          LMS Study Materials
+        </button>
+        <button
+          type="button"
+          onClick={() => setPlatformMode('v2')}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '7px',
+            padding: '9px 16px',
+            borderRadius: '10px',
+            border: platformMode === 'v2' ? '1px solid #4f46e5' : '1px solid transparent',
+            background: platformMode === 'v2' ? 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)' : 'transparent',
+            color: platformMode === 'v2' ? '#ffffff' : '#475569',
+            fontWeight: 700,
+            fontSize: '0.84rem',
+            cursor: 'pointer',
+            boxShadow: platformMode === 'v2' ? '0 6px 16px -4px rgba(79, 70, 229, 0.42)' : 'none',
+            transition: 'all 0.28s cubic-bezier(0.22, 1, 0.36, 1)'
+          }}
+        >
+          <Sparkles size={14} color={platformMode === 'v2' ? '#ffffff' : '#6366f1'} />
+          AI Learning Intelligence Platform (Stages 1–10)
+        </button>
+        <button
+          type="button"
+          onClick={() => setPlatformMode('v1')}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '7px',
+            padding: '9px 16px',
+            borderRadius: '10px',
+            border: platformMode === 'v1' ? '1px solid #0284c7' : '1px solid transparent',
+            background: platformMode === 'v1' ? 'linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%)' : 'transparent',
+            color: platformMode === 'v1' ? '#ffffff' : '#475569',
+            fontWeight: 700,
+            fontSize: '0.84rem',
+            cursor: 'pointer',
+            boxShadow: platformMode === 'v1' ? '0 6px 16px -4px rgba(14, 165, 233, 0.4)' : 'none',
+            transition: 'all 0.28s cubic-bezier(0.22, 1, 0.36, 1)'
+          }}
+        >
+          <Layers size={14} color={platformMode === 'v1' ? '#ffffff' : '#0284c7'} />
+          Quick Grid Worksheets (Legacy V1)
+        </button>
+      </div>
+    </>
+  );
+
+  const underWorkAlertModal = underWorkModal.open && (
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      aria-label="Assessment Conduction Under Work"
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 9998,
+        background: 'rgba(15, 23, 42, 0.5)',
+        backdropFilter: 'blur(4px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '16px'
+      }}
+    >
+      <div
         style={{
-          padding: '8px 14px',
-          borderRadius: '8px',
-          border: platformMode === 'v1' ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.25)',
-          background: platformMode === 'v1' ? 'rgba(14,165,233,0.2)' : 'rgba(15,23,42,0.7)',
-          color: '#cbd5e1',
-          fontWeight: 500,
-          fontSize: '0.84rem',
-          cursor: 'pointer'
+          width: '100%',
+          maxWidth: '460px',
+          background: '#ffffff',
+          borderRadius: '20px',
+          border: '1px solid #fde68a',
+          padding: '24px',
+          boxShadow: '0 24px 50px rgba(15, 23, 42, 0.22)',
+          textAlign: 'center'
         }}
       >
-        Quick Grid Worksheets (Legacy V1)
-      </button>
+        <div
+          style={{
+            width: 54,
+            height: 54,
+            borderRadius: '16px',
+            background: '#fef3c7',
+            color: '#d97706',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginBottom: '12px'
+          }}
+        >
+          <Clock size={26} />
+        </div>
+        <h3 style={{ margin: '0 0 8px', fontSize: '1.15rem', fontWeight: 800, color: '#0f172a' }}>
+          Assessment Conduction Under Work
+        </h3>
+        <p style={{ margin: '0 0 18px', fontSize: '0.88rem', color: '#475569', lineHeight: 1.55 }}>
+          Assessment conduction is currently under work. Action{' '}
+          <strong style={{ color: '#0f172a' }}>({underWorkModal.action})</strong> is temporarily unavailable while this module is being finalized.
+        </p>
+        <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => {
+              setUnderWorkModal({ open: false, action: '' });
+              setPlatformMode('lms');
+            }}
+            style={{
+              padding: '9px 16px',
+              borderRadius: '10px',
+              border: 'none',
+              background: 'linear-gradient(135deg, #e11d48 0%, #be123c 100%)',
+              color: '#ffffff',
+              fontWeight: 700,
+              fontSize: '0.84rem',
+              cursor: 'pointer'
+            }}
+          >
+            Go to LMS Study Materials
+          </button>
+          <button
+            type="button"
+            onClick={() => setUnderWorkModal({ open: false, action: '' })}
+            style={{
+              padding: '9px 16px',
+              borderRadius: '10px',
+              border: '1px solid #cbd5e1',
+              background: '#f8fafc',
+              color: '#334155',
+              fontWeight: 700,
+              fontSize: '0.84rem',
+              cursor: 'pointer'
+            }}
+          >
+            Close
+          </button>
+        </div>
+      </div>
     </div>
   );
 
@@ -748,7 +816,26 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
     return (
       <div>
         {modeBar}
-        <AcademicIntelligenceWorkspace schoolProfile={schoolProfile} enrolledStudents={enrolledStudents} />
+        <div key="v2" className="academic-tab-panel-enter">
+          <AcademicIntelligenceWorkspace
+            schoolProfile={schoolProfile}
+            enrolledStudents={enrolledStudents}
+            onUnderWorkAlert={triggerUnderWorkAlert}
+          />
+        </div>
+        {underWorkAlertModal}
+      </div>
+    );
+  }
+
+  if (platformMode === 'lms') {
+    return (
+      <div>
+        {modeBar}
+        <div key="lms" className="academic-tab-panel-enter">
+          <SchoolStudyMaterials schoolProfile={schoolProfile} />
+        </div>
+        {underWorkAlertModal}
       </div>
     );
   }
@@ -756,6 +843,27 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
   return (
     <div style={styles.container}>
       {modeBar}
+      {underWorkAlertModal}
+      <div key="v1" className="academic-tab-panel-enter">
+      <div
+        role="alert"
+        style={{
+          marginBottom: '16px',
+          padding: '12px 16px',
+          borderRadius: '12px',
+          background: '#fffbeb',
+          border: '1px solid #fde68a',
+          color: '#92400e',
+          fontWeight: 700,
+          fontSize: '0.86rem',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '10px'
+        }}
+      >
+        <Clock size={17} color="#d97706" />
+        <span>Assessment conduction is under work. API actions in Quick Grid Worksheets (Legacy V1) are temporarily paused.</span>
+      </div>
       {/* ========================================================================= */}
       {/* TOP HEADER & ACTION BAR                                                   */}
       {/* ========================================================================= */}
@@ -1576,8 +1684,8 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
                 <div style={styles.promoteNoticeBox}>
                   <Award size={24} color="#fbbf24" style={{ flexShrink: 0 }} />
                   <div>
-                    <h5 style={{ margin: '0 0 4px', color: '#fbbf24', fontSize: 14 }}>Academic Promotion</h5>
-                    <p style={{ margin: 0, fontSize: 13, color: '#e2e8f0' }}>
+                    <h5 style={{ margin: '0 0 4px', color: '#b45309', fontSize: 14 }}>Academic Promotion</h5>
+                    <p style={{ margin: 0, fontSize: 13, color: '#475569' }}>
                       Marking this student as <strong>Promoted</strong> acknowledges successful qualification and updates their assessment record in the school database.
                     </p>
                   </div>
@@ -1624,8 +1732,8 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
                 <div style={styles.debarNoticeBox}>
                   <ShieldAlert size={24} color="#f87171" style={{ flexShrink: 0 }} />
                   <div>
-                    <h5 style={{ margin: '0 0 4px', color: '#f87171', fontSize: 14 }}>Official Debarment</h5>
-                    <p style={{ margin: 0, fontSize: 13, color: '#e2e8f0' }}>
+                    <h5 style={{ margin: '0 0 4px', color: '#dc2626', fontSize: 14 }}>Official Debarment</h5>
+                    <p style={{ margin: 0, fontSize: 13, color: '#475569' }}>
                       Debarring a student excludes them from this assessment outcome. An official administrative reason is required.
                     </p>
                   </div>
@@ -1682,6 +1790,7 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }
@@ -1690,8 +1799,9 @@ export default function AcademicAssessmentEvaluation({ schoolProfile, enrolledSt
 const styles = {
   container: {
     padding: '16px 0',
-    color: '#e2e8f0',
-    fontFamily: 'Inter, sans-serif'
+    color: '#0f172a',
+    colorScheme: 'light',
+    fontFamily: "'Plus Jakarta Sans', Inter, sans-serif"
   },
   headerBox: {
     display: 'flex',
@@ -1700,13 +1810,17 @@ const styles = {
     flexWrap: 'wrap',
     gap: 16,
     marginBottom: 24,
-    paddingBottom: 20,
-    borderBottom: '1px solid rgba(255, 255, 255, 0.08)'
+    padding: 20,
+    borderRadius: 16,
+    background: 'linear-gradient(135deg, #ffffff 0%, #eef2ff 100%)',
+    border: '1px solid #c7d2fe',
+    boxShadow: '0 8px 24px -10px rgba(79, 70, 229, 0.12)'
   },
   badgeRow: {
     display: 'flex',
     gap: 8,
-    marginBottom: 8
+    marginBottom: 8,
+    flexWrap: 'wrap'
   },
   badgePill: {
     display: 'inline-flex',
@@ -1715,10 +1829,10 @@ const styles = {
     padding: '4px 10px',
     borderRadius: 20,
     fontSize: 12,
-    fontWeight: 600,
-    background: 'rgba(251, 191, 36, 0.12)',
-    color: '#fbbf24',
-    border: '1px solid rgba(251, 191, 36, 0.3)'
+    fontWeight: 700,
+    background: '#fef3c7',
+    color: '#b45309',
+    border: '1px solid #fde68a'
   },
   badgePillBlue: {
     display: 'inline-flex',
@@ -1727,21 +1841,21 @@ const styles = {
     padding: '4px 10px',
     borderRadius: 20,
     fontSize: 12,
-    fontWeight: 600,
-    background: 'rgba(56, 189, 248, 0.12)',
-    color: '#38bdf8',
-    border: '1px solid rgba(56, 189, 248, 0.3)'
+    fontWeight: 700,
+    background: '#e0f2fe',
+    color: '#0369a1',
+    border: '1px solid #bae6fd'
   },
   mainHeading: {
     margin: '0 0 6px',
-    fontSize: 24,
-    fontWeight: 700,
-    color: '#ffffff'
+    fontSize: 22,
+    fontWeight: 800,
+    color: '#0f172a'
   },
   subHeading: {
     margin: 0,
     fontSize: 14,
-    color: '#94a3b8',
+    color: '#475569',
     maxWidth: 750,
     lineHeight: 1.5
   },
@@ -1754,14 +1868,14 @@ const styles = {
     alignItems: 'center',
     gap: 8,
     padding: '10px 18px',
-    borderRadius: 8,
-    background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+    borderRadius: 10,
+    background: 'linear-gradient(135deg, #0284c7 0%, #4f46e5 100%)',
     color: '#ffffff',
-    fontWeight: 600,
+    fontWeight: 700,
     fontSize: 14,
     border: 'none',
     cursor: 'pointer',
-    boxShadow: '0 4px 14px rgba(2, 132, 199, 0.35)',
+    boxShadow: '0 6px 16px rgba(79, 70, 229, 0.3)',
     transition: 'all 0.2s ease'
   },
   backBtn: {
@@ -1769,52 +1883,55 @@ const styles = {
     alignItems: 'center',
     gap: 6,
     padding: '10px 16px',
-    borderRadius: 8,
-    background: 'rgba(255, 255, 255, 0.06)',
-    color: '#e2e8f0',
-    fontWeight: 500,
+    borderRadius: 10,
+    background: '#ffffff',
+    color: '#334155',
+    fontWeight: 600,
     fontSize: 14,
-    border: '1px solid rgba(255, 255, 255, 0.12)',
+    border: '1px solid #cbd5e1',
     cursor: 'pointer'
   },
   statsGrid: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))',
     gap: 16,
-    marginBottom: 28
+    marginBottom: 24
   },
   statCard: {
     display: 'flex',
     alignItems: 'center',
     gap: 14,
     padding: '16px 20px',
-    borderRadius: 12,
-    background: 'rgba(15, 23, 42, 0.65)',
-    border: '1px solid rgba(255, 255, 255, 0.08)'
+    borderRadius: 14,
+    background: '#ffffff',
+    border: '1px solid #e2e8f0',
+    boxShadow: '0 6px 18px -8px rgba(15, 23, 42, 0.08)'
   },
   statIconCircle: {
     width: 44,
     height: 44,
-    borderRadius: 10,
+    borderRadius: 12,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center'
   },
   statValue: {
     fontSize: 22,
-    fontWeight: 700,
-    color: '#ffffff',
+    fontWeight: 800,
+    color: '#0f172a',
     lineHeight: 1.2
   },
   statLabel: {
     fontSize: 12,
-    color: '#94a3b8'
+    color: '#64748b',
+    fontWeight: 600
   },
   sectionContainer: {
-    background: 'rgba(15, 23, 42, 0.45)',
-    borderRadius: 14,
-    padding: 20,
-    border: '1px solid rgba(255, 255, 255, 0.07)'
+    background: '#ffffff',
+    borderRadius: 16,
+    padding: 22,
+    border: '1px solid #e2e8f0',
+    boxShadow: '0 10px 26px -12px rgba(15, 23, 42, 0.08)'
   },
   sectionHeaderRow: {
     display: 'flex',
@@ -1828,12 +1945,13 @@ const styles = {
     gap: 8,
     margin: 0,
     fontSize: 16,
-    fontWeight: 600,
-    color: '#ffffff'
+    fontWeight: 700,
+    color: '#0f172a'
   },
   countText: {
     fontSize: 13,
-    color: '#94a3b8'
+    color: '#64748b',
+    fontWeight: 600
   },
   assessmentGridCards: {
     display: 'grid',
@@ -1841,15 +1959,17 @@ const styles = {
     gap: 18
   },
   assessmentCard: {
-    background: 'rgba(15, 23, 42, 0.8)',
-    border: '1px solid rgba(255, 255, 255, 0.1)',
-    borderRadius: 12,
+    background: 'linear-gradient(155deg, #ffffff 0%, #f8fafc 100%)',
+    border: '1px solid #e2e8f0',
+    borderTop: '4px solid #4f46e5',
+    borderRadius: 14,
     padding: 18,
     cursor: 'pointer',
     transition: 'all 0.25s ease',
     display: 'flex',
     flexDirection: 'column',
-    justifyContent: 'space-between'
+    justifyContent: 'space-between',
+    boxShadow: '0 8px 20px -10px rgba(15, 23, 42, 0.08)'
   },
   asmCardTop: {
     display: 'flex',
@@ -1860,33 +1980,34 @@ const styles = {
   asmClassPill: {
     display: 'inline-flex',
     padding: '3px 10px',
-    borderRadius: 6,
-    background: 'rgba(56, 189, 248, 0.15)',
-    color: '#38bdf8',
+    borderRadius: 999,
+    background: '#e0f2fe',
+    color: '#0369a1',
     fontSize: 12,
-    fontWeight: 600
+    fontWeight: 700
   },
   asmDate: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 4,
     fontSize: 12,
-    color: '#94a3b8'
+    color: '#64748b',
+    fontWeight: 600
   },
   asmCardTitle: {
     margin: '0 0 14px',
     fontSize: 16,
-    fontWeight: 600,
-    color: '#ffffff',
+    fontWeight: 800,
+    color: '#0f172a',
     lineHeight: 1.3
   },
   asmMetaGrid: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(3, 1fr)',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))',
     gap: 8,
     padding: '10px 12px',
-    background: 'rgba(0, 0, 0, 0.25)',
-    borderRadius: 8,
+    background: '#f1f5f9',
+    borderRadius: 10,
     marginBottom: 14
   },
   asmMetaItem: {
@@ -1895,12 +2016,13 @@ const styles = {
   },
   asmMetaLabel: {
     fontSize: 11,
-    color: '#64748b'
+    color: '#64748b',
+    fontWeight: 600
   },
   asmMetaValue: {
     fontSize: 13,
-    fontWeight: 600,
-    color: '#f8fafc',
+    fontWeight: 700,
+    color: '#0f172a',
     marginTop: 2
   },
   asmProgressRow: {
@@ -1914,59 +2036,59 @@ const styles = {
     alignItems: 'center',
     gap: 4,
     padding: '3px 8px',
-    borderRadius: 6,
+    borderRadius: 999,
     fontSize: 11,
-    fontWeight: 600,
-    background: 'rgba(16, 185, 129, 0.15)',
-    color: '#10b981'
+    fontWeight: 700,
+    background: '#dcfce7',
+    color: '#166534'
   },
   statusPillGold: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 4,
     padding: '3px 8px',
-    borderRadius: 6,
+    borderRadius: 999,
     fontSize: 11,
-    fontWeight: 600,
-    background: 'rgba(251, 191, 36, 0.15)',
-    color: '#fbbf24'
+    fontWeight: 700,
+    background: '#fef3c7',
+    color: '#b45309'
   },
   statusPillRed: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 4,
     padding: '3px 8px',
-    borderRadius: 6,
+    borderRadius: 999,
     fontSize: 11,
-    fontWeight: 600,
-    background: 'rgba(239, 68, 68, 0.15)',
-    color: '#ef4444'
+    fontWeight: 700,
+    background: '#fee2e2',
+    color: '#b91c1c'
   },
   statusPillYellow: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 4,
     padding: '3px 8px',
-    borderRadius: 6,
+    borderRadius: 999,
     fontSize: 11,
-    fontWeight: 600,
-    background: 'rgba(234, 179, 8, 0.15)',
-    color: '#eab308'
+    fontWeight: 700,
+    background: '#fef9c3',
+    color: '#a16207'
   },
   asmCardFooter: {
     display: 'flex',
     justifyContent: 'space-between',
     alignItems: 'center',
-    borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+    borderTop: '1px solid #e2e8f0',
     paddingTop: 12
   },
   openDetailsLink: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 4,
-    color: '#38bdf8',
+    color: '#4f46e5',
     fontSize: 13,
-    fontWeight: 600
+    fontWeight: 700
   },
   deleteAsmBtn: {
     background: 'transparent',
@@ -1989,7 +2111,7 @@ const styles = {
     width: 64,
     height: 64,
     borderRadius: 32,
-    background: 'rgba(56, 189, 248, 0.12)',
+    background: '#eef2ff',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1998,43 +2120,45 @@ const styles = {
   emptyTitle: {
     margin: '0 0 8px',
     fontSize: 18,
-    fontWeight: 600,
-    color: '#ffffff'
+    fontWeight: 700,
+    color: '#0f172a'
   },
   emptyDesc: {
     margin: '0 0 20px',
     fontSize: 14,
-    color: '#94a3b8',
+    color: '#64748b',
     maxWidth: 520,
     lineHeight: 1.5
   },
   loadingBox: {
     textAlign: 'center',
-    padding: 60
+    padding: 60,
+    color: '#475569'
   },
   formContainerCard: {
-    background: 'rgba(15, 23, 42, 0.65)',
-    borderRadius: 14,
+    background: '#ffffff',
+    borderRadius: 16,
     padding: 28,
-    border: '1px solid rgba(255, 255, 255, 0.1)',
+    border: '1px solid #e2e8f0',
+    boxShadow: '0 10px 28px -10px rgba(15, 23, 42, 0.08)',
     maxWidth: 820,
     margin: '0 auto'
   },
   formHeaderRow: {
     marginBottom: 24,
-    borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+    borderBottom: '1px solid #e2e8f0',
     paddingBottom: 16
   },
   formTitle: {
     margin: '0 0 6px',
     fontSize: 20,
-    fontWeight: 700,
-    color: '#ffffff'
+    fontWeight: 800,
+    color: '#0f172a'
   },
   formSub: {
     margin: 0,
     fontSize: 13,
-    color: '#94a3b8',
+    color: '#64748b',
     lineHeight: 1.5
   },
   createForm: {
@@ -2044,7 +2168,7 @@ const styles = {
   },
   formRowTwo: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',
     gap: 16
   },
   fieldCol: {
@@ -2053,8 +2177,8 @@ const styles = {
   },
   label: {
     fontSize: 13,
-    fontWeight: 600,
-    color: '#e2e8f0',
+    fontWeight: 700,
+    color: '#334155',
     marginBottom: 8
   },
   reqStar: {
@@ -2062,7 +2186,7 @@ const styles = {
   },
   fieldHint: {
     fontSize: 12,
-    color: '#94a3b8',
+    color: '#64748b',
     fontWeight: 400
   },
   docBadge: {
@@ -2070,16 +2194,16 @@ const styles = {
     fontSize: 11,
     padding: '2px 8px',
     borderRadius: 4,
-    background: 'rgba(16, 185, 129, 0.15)',
-    color: '#10b981',
-    fontWeight: 600
+    background: '#dcfce7',
+    color: '#166534',
+    fontWeight: 700
   },
   textInput: {
     padding: '11px 14px',
-    borderRadius: 8,
-    background: 'rgba(0, 0, 0, 0.35)',
-    border: '1px solid rgba(255, 255, 255, 0.15)',
-    color: '#ffffff',
+    borderRadius: 10,
+    background: '#f8fafc',
+    border: '1px solid #cbd5e1',
+    color: '#0f172a',
     fontSize: 14,
     outline: 'none',
     width: '100%',
@@ -2087,10 +2211,10 @@ const styles = {
   },
   textareaInput: {
     padding: '11px 14px',
-    borderRadius: 8,
-    background: 'rgba(0, 0, 0, 0.35)',
-    border: '1px solid rgba(255, 255, 255, 0.15)',
-    color: '#ffffff',
+    borderRadius: 10,
+    background: '#f8fafc',
+    border: '1px solid #cbd5e1',
+    color: '#0f172a',
     fontSize: 14,
     outline: 'none',
     width: '100%',
@@ -2112,25 +2236,26 @@ const styles = {
   quickClassBtn: {
     padding: '4px 10px',
     borderRadius: 6,
-    background: 'rgba(255, 255, 255, 0.06)',
-    border: '1px solid rgba(255, 255, 255, 0.12)',
-    color: '#cbd5e1',
+    background: '#f1f5f9',
+    border: '1px solid #cbd5e1',
+    color: '#334155',
     fontSize: 12,
+    fontWeight: 600,
     cursor: 'pointer'
   },
   quickClassBtnActive: {
-    background: 'rgba(56, 189, 248, 0.2)',
-    borderColor: '#38bdf8',
-    color: '#38bdf8',
-    fontWeight: 600
+    background: '#e0f2fe',
+    borderColor: '#0284c7',
+    color: '#0369a1',
+    fontWeight: 700
   },
   fileDropZone: {
-    border: '2px dashed rgba(56, 189, 248, 0.4)',
-    borderRadius: 12,
+    border: '2px dashed #93c5fd',
+    borderRadius: 14,
     padding: '32px 20px',
     textAlign: 'center',
     cursor: 'pointer',
-    background: 'rgba(56, 189, 248, 0.03)',
+    background: '#f0f9ff',
     transition: 'all 0.2s ease',
     display: 'flex',
     flexDirection: 'column',
@@ -2138,13 +2263,14 @@ const styles = {
   },
   fileDropZoneActive: {
     borderColor: '#10b981',
-    background: 'rgba(16, 185, 129, 0.05)'
+    background: '#ecfdf5'
   },
   dropZoneIconCircle: {
     width: 56,
     height: 56,
     borderRadius: 28,
-    background: 'rgba(255, 255, 255, 0.05)',
+    background: '#ffffff',
+    boxShadow: '0 4px 12px rgba(15, 23, 42, 0.08)',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2152,34 +2278,35 @@ const styles = {
   },
   dropZoneTitle: {
     fontSize: 15,
-    fontWeight: 600,
-    color: '#ffffff',
+    fontWeight: 700,
+    color: '#0f172a',
     marginBottom: 4
   },
   dropZoneSub: {
     fontSize: 13,
-    color: '#94a3b8'
+    color: '#64748b'
   },
   selectedFileName: {
     fontSize: 15,
-    fontWeight: 600,
-    color: '#10b981',
+    fontWeight: 700,
+    color: '#059669',
     marginBottom: 4
   },
   selectedFileSize: {
     fontSize: 12,
-    color: '#94a3b8',
+    color: '#64748b',
     marginBottom: 8
   },
   changeFileText: {
     fontSize: 12,
-    color: '#38bdf8',
+    color: '#2563eb',
+    fontWeight: 600,
     textDecoration: 'underline'
   },
   fieldErrorText: {
     marginTop: 6,
     fontSize: 12,
-    color: '#ef4444'
+    color: '#dc2626'
   },
   submitActionsRow: {
     display: 'flex',
@@ -2189,12 +2316,12 @@ const styles = {
   },
   cancelBtn: {
     padding: '11px 20px',
-    borderRadius: 8,
-    background: 'rgba(255, 255, 255, 0.08)',
-    border: 'none',
-    color: '#cbd5e1',
+    borderRadius: 9,
+    background: '#f1f5f9',
+    border: '1px solid #cbd5e1',
+    color: '#334155',
     fontSize: 14,
-    fontWeight: 500,
+    fontWeight: 600,
     cursor: 'pointer'
   },
   submitAiBtn: {
@@ -2202,25 +2329,26 @@ const styles = {
     alignItems: 'center',
     gap: 8,
     padding: '11px 24px',
-    borderRadius: 8,
-    background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+    borderRadius: 10,
+    background: 'linear-gradient(135deg, #0284c7 0%, #4f46e5 100%)',
     color: '#ffffff',
     fontSize: 14,
-    fontWeight: 600,
+    fontWeight: 700,
     border: 'none',
     cursor: 'pointer',
-    boxShadow: '0 4px 14px rgba(2, 132, 199, 0.35)'
+    boxShadow: '0 6px 16px rgba(79, 70, 229, 0.3)'
   },
   alertError: {
     display: 'flex',
     alignItems: 'center',
     gap: 10,
     padding: '12px 16px',
-    borderRadius: 8,
-    background: 'rgba(239, 68, 68, 0.15)',
-    border: '1px solid rgba(239, 68, 68, 0.35)',
-    color: '#fca5a5',
+    borderRadius: 10,
+    background: '#fef2f2',
+    border: '1px solid #fecaca',
+    color: '#991b1b',
     fontSize: 13,
+    fontWeight: 600,
     marginBottom: 18
   },
   alertSuccess: {
@@ -2228,17 +2356,18 @@ const styles = {
     alignItems: 'center',
     gap: 10,
     padding: '12px 16px',
-    borderRadius: 8,
-    background: 'rgba(16, 185, 129, 0.15)',
-    border: '1px solid rgba(16, 185, 129, 0.35)',
-    color: '#6ee7b7',
+    borderRadius: 10,
+    background: '#ecfdf5',
+    border: '1px solid #a7f3d0',
+    color: '#065f46',
     fontSize: 13,
+    fontWeight: 600,
     marginBottom: 18
   },
   scrapedSummaryBox: {
-    background: 'rgba(2, 132, 199, 0.1)',
-    border: '1px solid rgba(56, 189, 248, 0.3)',
-    borderRadius: 12,
+    background: '#f0f9ff',
+    border: '1px solid #bae6fd',
+    borderRadius: 14,
     padding: 24,
     marginTop: 10
   },
@@ -2251,24 +2380,24 @@ const styles = {
   summaryTitle: {
     margin: 0,
     fontSize: 18,
-    fontWeight: 700,
-    color: '#ffffff'
+    fontWeight: 800,
+    color: '#0f172a'
   },
   summaryDesc: {
     margin: 0,
     fontSize: 14,
-    color: '#cbd5e1',
+    color: '#334155',
     lineHeight: 1.5
   },
   sessionsPreviewWrap: {
     marginTop: 16,
     paddingTop: 16,
-    borderTop: '1px solid rgba(255, 255, 255, 0.1)'
+    borderTop: '1px solid #bae6fd'
   },
   sessionsPreviewTitle: {
     fontSize: 13,
-    fontWeight: 600,
-    color: '#94a3b8',
+    fontWeight: 700,
+    color: '#475569',
     marginBottom: 8
   },
   sessionsPillList: {
@@ -2278,21 +2407,22 @@ const styles = {
   },
   sessPillItem: {
     padding: '8px 12px',
-    borderRadius: 6,
-    background: 'rgba(0, 0, 0, 0.3)',
+    borderRadius: 8,
+    background: '#ffffff',
+    border: '1px solid #dbeafe',
     fontSize: 13,
-    color: '#f8fafc'
+    color: '#0f172a'
   },
   proceedGridBtn: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 8,
     padding: '12px 24px',
-    borderRadius: 8,
-    background: '#10b981',
+    borderRadius: 10,
+    background: 'linear-gradient(135deg, #059669 0%, #0d9488 100%)',
     color: '#ffffff',
     fontSize: 14,
-    fontWeight: 600,
+    fontWeight: 700,
     border: 'none',
     cursor: 'pointer'
   },
@@ -2302,10 +2432,11 @@ const styles = {
     gap: 18
   },
   asmDetailBanner: {
-    background: 'rgba(15, 23, 42, 0.8)',
-    borderRadius: 14,
+    background: 'linear-gradient(135deg, #ffffff 0%, #eef2ff 100%)',
+    borderRadius: 16,
     padding: '20px 24px',
-    border: '1px solid rgba(255, 255, 255, 0.1)',
+    border: '1px solid #c7d2fe',
+    boxShadow: '0 8px 24px -10px rgba(79, 70, 229, 0.12)',
     display: 'flex',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -2326,13 +2457,13 @@ const styles = {
   bannerExamName: {
     margin: 0,
     fontSize: 22,
-    fontWeight: 700,
-    color: '#ffffff'
+    fontWeight: 800,
+    color: '#0f172a'
   },
   bannerSchoolName: {
     margin: 0,
     fontSize: 13,
-    color: '#94a3b8'
+    color: '#64748b'
   },
   bannerRight: {
     display: 'flex',
@@ -2343,25 +2474,25 @@ const styles = {
     alignItems: 'center',
     gap: 6,
     padding: '8px 14px',
-    borderRadius: 6,
-    background: 'rgba(56, 189, 248, 0.15)',
-    color: '#38bdf8',
+    borderRadius: 8,
+    background: '#e0f2fe',
+    color: '#0369a1',
     fontSize: 13,
-    fontWeight: 600,
+    fontWeight: 700,
     textDecoration: 'none',
-    border: '1px solid rgba(56, 189, 248, 0.3)'
+    border: '1px solid #bae6fd'
   },
   exportCsvBtn: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 6,
     padding: '8px 14px',
-    borderRadius: 6,
-    background: 'rgba(255, 255, 255, 0.08)',
-    color: '#ffffff',
+    borderRadius: 8,
+    background: '#ffffff',
+    color: '#0f172a',
     fontSize: 13,
-    fontWeight: 600,
-    border: '1px solid rgba(255, 255, 255, 0.15)',
+    fontWeight: 700,
+    border: '1px solid #cbd5e1',
     cursor: 'pointer'
   },
   toolbarRow: {
@@ -2374,17 +2505,17 @@ const styles = {
   searchWrapper: {
     display: 'flex',
     alignItems: 'center',
-    background: 'rgba(0, 0, 0, 0.3)',
-    border: '1px solid rgba(255, 255, 255, 0.12)',
-    borderRadius: 8,
-    padding: '6px 12px',
+    background: '#ffffff',
+    border: '1px solid #cbd5e1',
+    borderRadius: 10,
+    padding: '7px 12px',
     width: 260
   },
   searchInput: {
     background: 'transparent',
     border: 'none',
     outline: 'none',
-    color: '#ffffff',
+    color: '#0f172a',
     fontSize: 13,
     width: '100%'
   },
@@ -2394,19 +2525,19 @@ const styles = {
   },
   statusFilterBtn: {
     padding: '6px 12px',
-    borderRadius: 6,
-    background: 'rgba(255, 255, 255, 0.06)',
-    border: '1px solid rgba(255, 255, 255, 0.1)',
-    color: '#94a3b8',
+    borderRadius: 8,
+    background: '#ffffff',
+    border: '1px solid #cbd5e1',
+    color: '#475569',
     fontSize: 12,
-    fontWeight: 500,
+    fontWeight: 600,
     cursor: 'pointer'
   },
   statusFilterBtnActive: {
-    background: 'rgba(56, 189, 248, 0.2)',
-    borderColor: '#38bdf8',
-    color: '#38bdf8',
-    fontWeight: 600
+    background: '#eef2ff',
+    borderColor: '#6366f1',
+    color: '#4338ca',
+    fontWeight: 700
   },
   batchBtnRow: {
     display: 'flex',
@@ -2418,12 +2549,12 @@ const styles = {
     alignItems: 'center',
     gap: 4,
     padding: '6px 12px',
-    borderRadius: 6,
-    background: 'rgba(251, 191, 36, 0.2)',
-    color: '#fbbf24',
-    border: '1px solid #fbbf24',
+    borderRadius: 8,
+    background: '#fef3c7',
+    color: '#b45309',
+    border: '1px solid #fde68a',
     fontSize: 12,
-    fontWeight: 600,
+    fontWeight: 700,
     cursor: 'pointer'
   },
   batchDebarBtn: {
@@ -2431,19 +2562,22 @@ const styles = {
     alignItems: 'center',
     gap: 4,
     padding: '6px 12px',
-    borderRadius: 6,
-    background: 'rgba(239, 68, 68, 0.2)',
-    color: '#f87171',
-    border: '1px solid #f87171',
+    borderRadius: 8,
+    background: '#fee2e2',
+    color: '#b91c1c',
+    border: '1px solid #fecaca',
     fontSize: 12,
-    fontWeight: 600,
+    fontWeight: 700,
     cursor: 'pointer'
   },
   tableCard: {
-    background: 'rgba(15, 23, 42, 0.7)',
-    borderRadius: 12,
-    border: '1px solid rgba(255, 255, 255, 0.08)',
-    overflow: 'hidden'
+    background: '#ffffff',
+    borderRadius: 14,
+    border: '1px solid #e2e8f0',
+    boxShadow: '0 8px 22px -10px rgba(15, 23, 42, 0.06)',
+    overflowX: 'auto',
+    overflowY: 'hidden',
+    WebkitOverflowScrolling: 'touch'
   },
   table: {
     width: '100%',
@@ -2451,23 +2585,23 @@ const styles = {
     textAlign: 'left'
   },
   tableHeaderRow: {
-    background: 'rgba(0, 0, 0, 0.3)',
-    borderBottom: '1px solid rgba(255, 255, 255, 0.1)'
+    background: '#f8fafc',
+    borderBottom: '1px solid #e2e8f0'
   },
   th: {
     padding: '12px 16px',
     fontSize: 12,
-    fontWeight: 600,
-    color: '#94a3b8',
+    fontWeight: 700,
+    color: '#475569',
     textTransform: 'uppercase',
     letterSpacing: '0.04em'
   },
   tableRow: {
-    borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
+    borderBottom: '1px solid #f1f5f9',
     transition: 'background 0.15s ease'
   },
   tableRowSelected: {
-    background: 'rgba(56, 189, 248, 0.08)'
+    background: '#f0f9ff'
   },
   td: {
     padding: '14px 16px',
@@ -2475,8 +2609,8 @@ const styles = {
     verticalAlign: 'middle'
   },
   studentNameText: {
-    fontWeight: 600,
-    color: '#ffffff'
+    fontWeight: 700,
+    color: '#0f172a'
   },
   studentIdText: {
     fontSize: 11,
@@ -2484,25 +2618,27 @@ const styles = {
   },
   debarReasonText: {
     fontSize: 11,
-    color: '#f87171',
+    color: '#dc2626',
     marginTop: 2
   },
   classBadge: {
     padding: '3px 8px',
-    borderRadius: 4,
-    background: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 6,
+    background: '#f1f5f9',
     fontSize: 12,
-    color: '#cbd5e1'
+    fontWeight: 600,
+    color: '#334155'
   },
   scoreText: {
     fontSize: 13,
-    color: '#e2e8f0'
+    fontWeight: 600,
+    color: '#0f172a'
   },
   percentageBarWrap: {
     width: 80,
     height: 6,
     borderRadius: 3,
-    background: 'rgba(255, 255, 255, 0.1)',
+    background: '#e2e8f0',
     overflow: 'hidden',
     marginBottom: 4
   },
@@ -2512,8 +2648,8 @@ const styles = {
   },
   percentageText: {
     fontSize: 11,
-    fontWeight: 600,
-    color: '#94a3b8'
+    fontWeight: 700,
+    color: '#475569'
   },
   actionBtnGroup: {
     display: 'inline-flex',
@@ -2525,11 +2661,11 @@ const styles = {
     gap: 4,
     padding: '5px 10px',
     borderRadius: 6,
-    background: 'rgba(2, 132, 199, 0.2)',
-    color: '#38bdf8',
-    border: '1px solid rgba(56, 189, 248, 0.4)',
+    background: '#e0f2fe',
+    color: '#0369a1',
+    border: '1px solid #bae6fd',
     fontSize: 12,
-    fontWeight: 600,
+    fontWeight: 700,
     cursor: 'pointer'
   },
   promoteBtn: {
@@ -2538,11 +2674,11 @@ const styles = {
     gap: 4,
     padding: '5px 10px',
     borderRadius: 6,
-    background: 'rgba(251, 191, 36, 0.15)',
-    color: '#fbbf24',
-    border: '1px solid rgba(251, 191, 36, 0.4)',
+    background: '#fef3c7',
+    color: '#b45309',
+    border: '1px solid #fde68a',
     fontSize: 12,
-    fontWeight: 600,
+    fontWeight: 700,
     cursor: 'pointer'
   },
   debarBtn: {
@@ -2551,11 +2687,11 @@ const styles = {
     gap: 4,
     padding: '5px 10px',
     borderRadius: 6,
-    background: 'rgba(239, 68, 68, 0.15)',
-    color: '#f87171',
-    border: '1px solid rgba(239, 68, 68, 0.4)',
+    background: '#fee2e2',
+    color: '#b91c1c',
+    border: '1px solid #fecaca',
     fontSize: 12,
-    fontWeight: 600,
+    fontWeight: 700,
     cursor: 'pointer'
   },
   modalOverlay: {
@@ -2564,8 +2700,8 @@ const styles = {
     left: 0,
     right: 0,
     bottom: 0,
-    background: 'rgba(0, 0, 0, 0.8)',
-    backdropFilter: 'blur(5px)',
+    background: 'rgba(15, 23, 42, 0.45)',
+    backdropFilter: 'blur(4px)',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2573,49 +2709,50 @@ const styles = {
     padding: 16
   },
   gradingModalBox: {
-    background: '#0a1628',
-    border: '1px solid rgba(56, 189, 248, 0.3)',
-    borderRadius: 16,
+    background: '#ffffff',
+    border: '1px solid #e2e8f0',
+    borderRadius: 18,
     width: '100%',
     maxWidth: 950,
     maxHeight: '90vh',
     display: 'flex',
     flexDirection: 'column',
     padding: 24,
-    boxShadow: '0 20px 40px rgba(0, 0, 0, 0.6)'
+    boxShadow: '0 24px 48px rgba(15, 23, 42, 0.22)'
   },
   modalHeader: {
     display: 'flex',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+    borderBottom: '1px solid #e2e8f0',
     paddingBottom: 16,
     marginBottom: 16
   },
   modalTitle: {
     margin: '6px 0 4px',
     fontSize: 20,
-    fontWeight: 700,
-    color: '#ffffff'
+    fontWeight: 800,
+    color: '#0f172a'
   },
   modalSub: {
     margin: 0,
     fontSize: 13,
-    color: '#94a3b8'
+    color: '#64748b'
   },
   modalCloseBtn: {
-    background: 'transparent',
-    border: 'none',
-    color: '#94a3b8',
+    background: '#f8fafc',
+    border: '1px solid #cbd5e1',
+    borderRadius: 8,
+    color: '#334155',
     cursor: 'pointer',
-    padding: 4
+    padding: 6
   },
   liveScoreBar: {
     display: 'flex',
     justifyContent: 'space-around',
-    background: 'rgba(2, 132, 199, 0.12)',
-    border: '1px solid rgba(56, 189, 248, 0.25)',
-    borderRadius: 8,
+    background: '#f0f9ff',
+    border: '1px solid #bae6fd',
+    borderRadius: 10,
     padding: '12px 16px',
     marginBottom: 16
   },
@@ -2626,18 +2763,19 @@ const styles = {
   },
   liveScoreLabel: {
     fontSize: 13,
-    color: '#94a3b8'
+    color: '#475569',
+    fontWeight: 600
   },
   liveScoreValue: {
     fontSize: 15,
-    fontWeight: 700,
-    color: '#38bdf8'
+    fontWeight: 800,
+    color: '#0284c7'
   },
   gridTableScrollWrap: {
     overflowY: 'auto',
     maxHeight: 380,
-    borderRadius: 8,
-    border: '1px solid rgba(255, 255, 255, 0.08)'
+    borderRadius: 10,
+    border: '1px solid #e2e8f0'
   },
   gridTable: {
     width: '100%',
@@ -2645,21 +2783,21 @@ const styles = {
     textAlign: 'left'
   },
   gridTableHeaderRow: {
-    background: '#040d1a',
+    background: '#f8fafc',
     position: 'sticky',
     top: 0,
     zIndex: 2,
-    borderBottom: '1px solid rgba(255, 255, 255, 0.1)'
+    borderBottom: '1px solid #e2e8f0'
   },
   gth: {
     padding: '10px 12px',
     fontSize: 11,
-    fontWeight: 600,
-    color: '#94a3b8',
+    fontWeight: 700,
+    color: '#475569',
     textTransform: 'uppercase'
   },
   gridTableRow: {
-    borderBottom: '1px solid rgba(255, 255, 255, 0.05)'
+    borderBottom: '1px solid #f1f5f9'
   },
   gtd: {
     padding: '10px 12px',
@@ -2669,11 +2807,11 @@ const styles = {
   romanPill: {
     display: 'inline-flex',
     padding: '3px 8px',
-    borderRadius: 4,
-    background: 'rgba(251, 191, 36, 0.15)',
-    color: '#fbbf24',
+    borderRadius: 6,
+    background: '#fef3c7',
+    color: '#b45309',
     fontSize: 12,
-    fontWeight: 600
+    fontWeight: 700
   },
   markInputWrap: {
     display: 'flex',
@@ -2683,12 +2821,12 @@ const styles = {
   markInput: {
     width: 64,
     padding: '6px 8px',
-    borderRadius: 6,
-    background: 'rgba(0, 0, 0, 0.5)',
-    border: '1px solid rgba(56, 189, 248, 0.5)',
-    color: '#ffffff',
+    borderRadius: 8,
+    background: '#f8fafc',
+    border: '1px solid #93c5fd',
+    color: '#0f172a',
     fontSize: 14,
-    fontWeight: 600,
+    fontWeight: 700,
     outline: 'none',
     textAlign: 'center'
   },
@@ -2698,7 +2836,7 @@ const styles = {
   },
   gridExamName: {
     fontSize: 12,
-    color: '#cbd5e1',
+    color: '#334155',
     maxWidth: 160,
     whiteSpace: 'nowrap',
     overflow: 'hidden',
@@ -2711,51 +2849,52 @@ const styles = {
     gap: 12,
     marginTop: 20,
     paddingTop: 16,
-    borderTop: '1px solid rgba(255, 255, 255, 0.08)'
+    borderTop: '1px solid #e2e8f0'
   },
   saveEvaluationBtn: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 8,
     padding: '11px 24px',
-    borderRadius: 8,
-    background: '#10b981',
+    borderRadius: 10,
+    background: '#059669',
     color: '#ffffff',
     fontSize: 14,
-    fontWeight: 600,
+    fontWeight: 700,
     border: 'none',
     cursor: 'pointer'
   },
   actionModalBox: {
-    background: '#0a1628',
-    border: '1px solid rgba(255, 255, 255, 0.15)',
-    borderRadius: 14,
+    background: '#ffffff',
+    border: '1px solid #e2e8f0',
+    borderRadius: 16,
     width: '100%',
     maxWidth: 520,
     padding: 24,
-    boxShadow: '0 20px 40px rgba(0, 0, 0, 0.6)'
+    boxShadow: '0 24px 48px rgba(15, 23, 42, 0.2)'
   },
   promoteNoticeBox: {
     display: 'flex',
     gap: 12,
     padding: 14,
-    borderRadius: 8,
-    background: 'rgba(251, 191, 36, 0.1)',
-    border: '1px solid rgba(251, 191, 36, 0.3)'
+    borderRadius: 10,
+    background: '#fffbeb',
+    border: '1px solid #fde68a'
   },
   debarNoticeBox: {
     display: 'flex',
     gap: 12,
     padding: 14,
-    borderRadius: 8,
-    background: 'rgba(239, 68, 68, 0.1)',
-    border: '1px solid rgba(239, 68, 68, 0.3)'
+    borderRadius: 10,
+    background: '#fef2f2',
+    border: '1px solid #fecaca'
   },
   checkboxLabel: {
     display: 'inline-flex',
     alignItems: 'center',
     fontSize: 13,
-    color: '#e2e8f0',
+    color: '#334155',
+    fontWeight: 600,
     cursor: 'pointer'
   },
   confirmPromoteBtn: {
@@ -2763,11 +2902,11 @@ const styles = {
     alignItems: 'center',
     gap: 6,
     padding: '10px 20px',
-    borderRadius: 8,
+    borderRadius: 10,
     background: 'linear-gradient(135deg, #d97706 0%, #b45309 100%)',
     color: '#ffffff',
     fontSize: 14,
-    fontWeight: 600,
+    fontWeight: 700,
     border: 'none',
     cursor: 'pointer'
   },
@@ -2776,11 +2915,11 @@ const styles = {
     alignItems: 'center',
     gap: 6,
     padding: '10px 20px',
-    borderRadius: 8,
+    borderRadius: 10,
     background: '#dc2626',
     color: '#ffffff',
     fontSize: 14,
-    fontWeight: 600,
+    fontWeight: 700,
     border: 'none',
     cursor: 'pointer'
   }

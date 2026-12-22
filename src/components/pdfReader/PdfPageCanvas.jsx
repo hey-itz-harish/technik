@@ -35,6 +35,10 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
   rotation,
   viewerLabel,
   liveStamp,
+  eager = false,
+  spreadSide = null,
+  wrapperStyle = null,
+  fallbackMetrics = null,
   onPageMetrics,
   onVisiblePage,
   onPageRendered
@@ -45,11 +49,19 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
   const watermarkRef = useRef({ viewerLabel, liveStamp });
   watermarkRef.current = { viewerLabel, liveStamp };
 
-  // Render pages 1 & 2 immediately; lazily render subsequent pages as they near viewport
-  const [shouldRender, setShouldRender] = useState(() => pageNum <= 2);
+  const [hasPainted, setHasPainted] = useState(false);
+
+  const fallbackWidth = Number(fallbackMetrics?.width) || 612;
+  const fallbackHeight = Number(fallbackMetrics?.height) || 792;
+  const isQuarterTurn = rotation === 90 || rotation === 270;
+  const reservedWidth = Math.round((isQuarterTurn ? fallbackHeight : fallbackWidth) * scale);
+  const reservedHeight = Math.round((isQuarterTurn ? fallbackWidth : fallbackHeight) * scale);
+
+  // Render pages 1 & 2 (or eager single/spread pages) immediately; lazily render scroll pages
+  const [shouldRender, setShouldRender] = useState(() => Boolean(eager || pageNum <= 2));
 
   useEffect(() => {
-    if (pageNum <= 2) {
+    if (eager || pageNum <= 2) {
       setShouldRender(true);
       return;
     }
@@ -130,6 +142,7 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
         ctx.drawImage(offscreen, 0, 0);
         const wm = watermarkRef.current;
         paintPdfWatermark(ctx, canvas.width, canvas.height, wm.viewerLabel, wm.liveStamp);
+        setHasPainted(true);
         onPageRendered?.(pageNum);
       } catch (err) {
         if (!cancelled && err?.name !== 'RenderingCancelledException') {
@@ -168,6 +181,7 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
     <div
       ref={wrapperRef}
       data-page-number={pageNum}
+      data-spread-side={spreadSide || undefined}
       style={{
         position: 'relative',
         background: '#ffffff',
@@ -175,8 +189,9 @@ const PdfPageCanvas = React.memo(function PdfPageCanvas({
         borderRadius: '6px',
         overflow: 'hidden',
         flexShrink: 0,
-        minHeight: shouldRender ? undefined : `${Math.round(792 * scale)}px`,
-        minWidth: shouldRender ? undefined : `${Math.round(612 * scale)}px`
+        minHeight: hasPainted ? undefined : `${reservedHeight}px`,
+        minWidth: hasPainted ? undefined : `${reservedWidth}px`,
+        ...wrapperStyle
       }}
     >
       <canvas

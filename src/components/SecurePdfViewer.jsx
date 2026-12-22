@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import * as pdfjsLib from 'pdfjs-dist';
 import {
   ShieldAlert,
@@ -49,7 +50,10 @@ import {
   readThemePref,
   writeThemePref,
   INITIAL_DETERRENCE_STATE,
-  reduceDeterrenceState
+  reduceDeterrenceState,
+  getVisiblePagesForMode,
+  stepReaderPage,
+  canStepReaderPage
 } from './pdfReader/pdfReaderUtils';
 
 // Configure bundled pdf.js worker without CDN dependencies
@@ -133,24 +137,29 @@ export default function SecurePdfViewer({
   const pdfDocRef = useRef(null);
   const abortControllerRef = useRef(null);
   const printScreenTimerRef = useRef(null);
+  const pageTurnTimerRef = useRef(null);
+  const hasAutoFittedRef = useRef(false);
+  const manualZoomRef = useRef(false);
   const manualFsToggleRef = useRef(false);
   const wasFullscreenRef = useRef(false);
   const closingRef = useRef(false);
-  const touchStateRef = useRef({ pinchDist: null, startScale: 1.2, swipeX: null, swipeY: null });
+  const touchStateRef = useRef({ pinchDist: null, startScale: 1.0, swipeX: null, swipeY: null });
 
   const [pdfDoc, setPdfDoc] = useState(null);
   const [numPages, setNumPages] = useState(0);
   const [pageNum, setPageNum] = useState(1);
   const [pageInput, setPageInput] = useState('1');
-  const [scale, setScale] = useState(1.2);
+  const [scale, setScale] = useState(0.95);
   const [rotation, setRotation] = useState(0);
-  const [viewMode, setViewMode] = useState('single'); // 'single' | 'continuous' | 'spread'
+  const [viewMode, setViewMode] = useState('spread'); // 'single' | 'continuous' | 'spread'
+  const [pageTurn, setPageTurn] = useState({ id: 0, dir: 'next', active: false });
 
   const [loading, setLoading] = useState(() => Boolean(documentId));
   const [loadingStage, setLoadingStage] = useState('token'); // 'token' | 'streaming' | 'initializing' | 'rendering' | 'ready'
   const [loadProgress, setLoadProgress] = useState({ loaded: 0, total: 0, percent: null });
   const [firstPageReady, setFirstPageReady] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [retryCount, setRetryCount] = useState(0);
   const [passwordModal, setPasswordModal] = useState({ open: false, errorText: '' });
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -276,6 +285,8 @@ export default function SecurePdfViewer({
     }
 
     warmPdfEngine();
+    hasAutoFittedRef.current = false;
+    manualZoomRef.current = false;
     setLoading(true);
     setLoadingStage('token');
     setLoadProgress({ loaded: 0, total: 0, percent: null });
@@ -316,31 +327,12 @@ export default function SecurePdfViewer({
       active = false;
       controller.abort();
     };
-  }, [documentId, forAdmin, loadPdfFromBytes]);
+  }, [documentId, forAdmin, loadPdfFromBytes, retryCount]);
 
-  // Background short-lived token renewal (45s timer, never interrupts active render)
-  useEffect(() => {
-    if (!documentId || !pdfDoc || errorMsg) return undefined;
-    let active = true;
-    const timer = setInterval(async () => {
-      try {
-        await requestDocumentViewTokenApi(documentId, { forAdmin });
-      } catch (err) {
-        if (!active) return;
-        if (pdfDocRef.current?.destroy) {
-          pdfDocRef.current.destroy().catch(() => {});
-          pdfDocRef.current = null;
-        }
-        setPdfDoc(null);
-        setFirstPageReady(false);
-        setErrorMsg(err?.message || 'Your document viewing session has expired or been revoked.');
-      }
-    }, 45000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [documentId, pdfDoc, errorMsg, forAdmin]);
+  // Reading Session Persistence:
+  // Once the protected PDF bytes are verified via the short-lived view token and
+  // loaded into pdfDoc, do NOT expire or destroy the open reader on background timers
+  // until the user closes the reader.
 
   // Extract metadata and outline after Page 1 renders
   useEffect(() => {
@@ -364,6 +356,9 @@ export default function SecurePdfViewer({
     return () => {
       if (printScreenTimerRef.current) {
         clearTimeout(printScreenTimerRef.current);
+      }
+      if (pageTurnTimerRef.current) {
+        clearTimeout(pageTurnTimerRef.current);
       }
       const activeDoc = pdfDocRef.current;
       if (activeDoc?.destroy) {
@@ -435,7 +430,25 @@ export default function SecurePdfViewer({
    */
   const goToPage = useCallback(
     (target) => {
-      const clamped = clampPage(target, numPages || 1);
+      const total = numPages || 1;
+      const clamped = clampPage(target, total);
+      const oldVisible = getVisiblePagesForMode(pageNum, total, viewMode);
+      const nextVisible = getVisiblePagesForMode(clamped, total, viewMode);
+      const oldAnchor = oldVisible[0] ?? pageNum;
+      const nextAnchor = nextVisible[0] ?? clamped;
+
+      if ((viewMode === 'spread' || viewMode === 'single') && firstPageReady && nextAnchor !== oldAnchor) {
+        if (pageTurnTimerRef.current) {
+          clearTimeout(pageTurnTimerRef.current);
+        }
+        const dir = nextAnchor > oldAnchor ? 'next' : 'prev';
+        setPageTurn((prev) => ({ id: prev.id + 1, dir, active: true }));
+        pageTurnTimerRef.current = setTimeout(() => {
+          setPageTurn((prev) => ({ ...prev, active: false }));
+          pageTurnTimerRef.current = null;
+        }, 560);
+      }
+
       setPageNum(clamped);
       setPageInput(String(clamped));
       if (viewMode === 'continuous' && viewportRef.current) {
@@ -445,7 +458,7 @@ export default function SecurePdfViewer({
         }
       }
     },
-    [numPages, viewMode]
+    [numPages, pageNum, viewMode, firstPageReady]
   );
 
   /**
@@ -498,17 +511,19 @@ export default function SecurePdfViewer({
     (mode) => {
       const vpEl = viewportRef.current;
       if (!vpEl) return;
+      manualZoomRef.current = true;
       const metrics = pageMetricsMap[pageNum] || pageMetricsMap[1] || { width: 612, height: 792 };
+      const spreadMultiplier = viewMode === 'spread' && numPages > 1 ? 2 : 1;
       const nextScale = computeFitScale(
         mode,
-        metrics.width,
+        metrics.width * spreadMultiplier + (spreadMultiplier > 1 ? 12 : 0),
         metrics.height,
         vpEl.clientWidth,
         vpEl.clientHeight
       );
       setScale(nextScale);
     },
-    [pageMetricsMap, pageNum]
+    [pageMetricsMap, pageNum, viewMode, numPages]
   );
 
   /**
@@ -522,15 +537,37 @@ export default function SecurePdfViewer({
    * Conditions    :
    *   - Condition 1: Checks whether prev[p]?.width === m.width && prev[p]?.height === m.height before updating.
    *   - Condition 2: Returns the previous map reference untouched when dimensions match to prevent unnecessary re-renders.
-   *   - Condition 3: Merges new metrics immutably into pageMetricsMap when a new page or changed size is reported.
-   * Side Effects  : Conditionally updates pageMetricsMap state.
+   *   - Condition 3: Auto-fits two-page spread scale once on initial load when viewMode === 'spread' and user has not zoomed manually.
+   * Side Effects  : Conditionally updates pageMetricsMap and initial spread scale state.
    * ============================================================================
    */
-  const handlePageMetrics = useCallback((p, m) => {
-    setPageMetricsMap((prev) =>
-      prev[p]?.width === m.width && prev[p]?.height === m.height ? prev : { ...prev, [p]: m }
-    );
-  }, []);
+  const handlePageMetrics = useCallback(
+    (p, m) => {
+      setPageMetricsMap((prev) =>
+        prev[p]?.width === m.width && prev[p]?.height === m.height ? prev : { ...prev, [p]: m }
+      );
+      if (
+        p === 1 &&
+        viewMode === 'spread' &&
+        !hasAutoFittedRef.current &&
+        !manualZoomRef.current &&
+        viewportRef.current
+      ) {
+        hasAutoFittedRef.current = true;
+        const vpEl = viewportRef.current;
+        const spreadMultiplier = numPages > 1 ? 2 : 1;
+        const fitBoth = computeFitScale(
+          'fit-page',
+          m.width * spreadMultiplier + (spreadMultiplier > 1 ? 12 : 0),
+          m.height,
+          vpEl.clientWidth,
+          vpEl.clientHeight
+        );
+        setScale(clampZoom(Math.min(1.08, Math.max(0.5, fitBoth))));
+      }
+    },
+    [viewMode, numPages]
+  );
 
   /**
    * ============================================================================
@@ -639,23 +676,27 @@ export default function SecurePdfViewer({
       // Accessible keyboard navigation (Arrow keys + PageUp / PageDown)
       if (e.key === 'ArrowRight' || e.key === 'PageDown') {
         e.preventDefault();
-        goToPage(pageNum + (viewMode === 'spread' ? 2 : 1));
+        if (canStepReaderPage(pageNum, numPages, viewMode, 1)) {
+          goToPage(stepReaderPage(pageNum, numPages, viewMode, 1));
+        }
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
         e.preventDefault();
-        goToPage(pageNum - (viewMode === 'spread' ? 2 : 1));
+        if (canStepReaderPage(pageNum, numPages, viewMode, -1)) {
+          goToPage(stepReaderPage(pageNum, numPages, viewMode, -1));
+        }
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
         if (viewMode === 'continuous' && viewportRef.current) {
           viewportRef.current.scrollBy({ top: 120, behavior: 'smooth' });
-        } else {
-          goToPage(pageNum + (viewMode === 'spread' ? 2 : 1));
+        } else if (canStepReaderPage(pageNum, numPages, viewMode, 1)) {
+          goToPage(stepReaderPage(pageNum, numPages, viewMode, 1));
         }
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         if (viewMode === 'continuous' && viewportRef.current) {
           viewportRef.current.scrollBy({ top: -120, behavior: 'smooth' });
-        } else {
-          goToPage(pageNum - (viewMode === 'spread' ? 2 : 1));
+        } else if (canStepReaderPage(pageNum, numPages, viewMode, -1)) {
+          goToPage(stepReaderPage(pageNum, numPages, viewMode, -1));
         }
       }
     };
@@ -841,6 +882,7 @@ export default function SecurePdfViewer({
   const handleWheelZoom = useCallback((e) => {
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
+      manualZoomRef.current = true;
       setScale((s) => clampZoom(s + (e.deltaY < 0 ? 0.12 : -0.12)));
     }
   }, []);
@@ -892,6 +934,7 @@ export default function SecurePdfViewer({
       const dx = e.touches[0].clientX - e.touches[1].clientX;
       const dy = e.touches[0].clientY - e.touches[1].clientY;
       const ratio = Math.hypot(dx, dy) / touchStateRef.current.pinchDist;
+      manualZoomRef.current = true;
       setScale(clampZoom(touchStateRef.current.startScale * ratio));
     }
   };
@@ -919,7 +962,10 @@ export default function SecurePdfViewer({
       const dx = e.changedTouches[0].clientX - touchStateRef.current.swipeX;
       const dy = e.changedTouches[0].clientY - touchStateRef.current.swipeY;
       if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-        goToPage(pageNum + (dx < 0 ? 1 : -1));
+        const dir = dx < 0 ? 1 : -1;
+        if (canStepReaderPage(pageNum, numPages, viewMode, dir)) {
+          goToPage(stepReaderPage(pageNum, numPages, viewMode, dir));
+        }
       }
       touchStateRef.current.swipeX = null;
       touchStateRef.current.swipeY = null;
@@ -972,18 +1018,9 @@ export default function SecurePdfViewer({
    * Side Effects  : None (pure derived computation during render).
    * ============================================================================
    */
-  const pagesToRender = (() => {
-    if (!numPages) return [];
-    if (viewMode === 'continuous') {
-      return Array.from({ length: numPages }, (_, idx) => idx + 1);
-    }
-    if (viewMode === 'spread') {
-      const left = pageNum % 2 === 0 && pageNum > 1 ? pageNum - 1 : pageNum;
-      const right = left + 1 <= numPages ? left + 1 : null;
-      return right ? [left, right] : [left];
-    }
-    return [pageNum];
-  })();
+  const pagesToRender = getVisiblePagesForMode(pageNum, numPages, viewMode);
+  const canPrev = canStepReaderPage(pageNum, numPages, viewMode, -1);
+  const canNext = canStepReaderPage(pageNum, numPages, viewMode, 1);
 
   const btnStyle = {
     display: 'inline-flex',
@@ -1000,9 +1037,36 @@ export default function SecurePdfViewer({
     cursor: 'pointer'
   };
 
-  return (
+  /**
+   * ============================================================================
+   * Function      : handleResumeReading
+   * Module / Part : SecurePdfViewer / Capture Overlay Resume Handler
+   * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx)
+   * Description   : Restores window/viewer focus and clears focus-loss or screen-share deterrence overlays when the reader explicitly chooses to continue protected reading.
+   * Parameters    : None
+   * Returns       : void
+   * Conditions    :
+   *   - Condition 1: Returns early without clearing if document.visibilityState === 'hidden' or printScreenActive cooldown is still running.
+   *   - Condition 2: Dispatches RESUME_READING to reduceDeterrenceState to clear windowBlurred, documentHidden, and displayMediaBlocked.
+   *   - Condition 3: Re-focuses rootRef.current for accessible keyboard navigation immediately after resuming.
+   * Side Effects  : Calls window.focus(), focuses rootRef.current, and updates deterrence state.
+   * ============================================================================
+   */
+  const handleResumeReading = () => {
+    if (document.visibilityState === 'hidden' || deterrence.printScreenActive) return;
+    try {
+      window.focus?.();
+      rootRef.current?.focus?.();
+    } catch {
+      // ignore focus restrictions
+    }
+    setDeterrence((prev) => reduceDeterrenceState(prev, { type: 'RESUME_READING' }));
+  };
+
+  const viewerContent = (
     <div
       ref={rootRef}
+      tabIndex={-1}
       className="secure-pdf-viewer technik-secure-reader-root"
       onContextMenu={(e) => e.preventDefault()}
       onDragStart={(e) => e.preventDefault()}
@@ -1011,11 +1075,14 @@ export default function SecurePdfViewer({
       style={{
         position: 'fixed',
         inset: 0,
+        width: '100vw',
+        height: '100dvh',
         zIndex: 10000,
         background: isLight ? '#f1f5f9' : '#020617',
         color: isLight ? '#0f172a' : '#f8fafc',
         display: 'flex',
         flexDirection: 'column',
+        outline: 'none',
         userSelect: 'none',
         WebkitUserSelect: 'none',
         WebkitTouchCallout: 'none'
@@ -1037,10 +1104,200 @@ export default function SecurePdfViewer({
           0% { transform: translateX(-60%); }
           100% { transform: translateX(220%); }
         }
+        @keyframes technikSpreadLeftReveal {
+          0% {
+            transform-origin: right center;
+            transform: rotateY(22deg) scaleX(0.955);
+            filter: brightness(0.9);
+          }
+          100% {
+            transform-origin: right center;
+            transform: rotateY(0deg) scaleX(1);
+            filter: brightness(1);
+          }
+        }
+        @keyframes technikSpreadRightArrive {
+          0% {
+            transform-origin: left center;
+            transform: translateX(18px) rotateY(-12deg) scale(0.985);
+            filter: brightness(0.94);
+          }
+          100% {
+            transform-origin: left center;
+            transform: translateX(0) rotateY(0deg) scale(1);
+            filter: brightness(1);
+          }
+        }
+        @keyframes technikSpreadRightReveal {
+          0% {
+            transform-origin: left center;
+            transform: rotateY(-22deg) scaleX(0.955);
+            filter: brightness(0.9);
+          }
+          100% {
+            transform-origin: left center;
+            transform: rotateY(0deg) scaleX(1);
+            filter: brightness(1);
+          }
+        }
+        @keyframes technikSpreadLeftArrive {
+          0% {
+            transform-origin: right center;
+            transform: translateX(-18px) rotateY(12deg) scale(0.985);
+            filter: brightness(0.94);
+          }
+          100% {
+            transform-origin: right center;
+            transform: translateX(0) rotateY(0deg) scale(1);
+            filter: brightness(1);
+          }
+        }
+        @keyframes technikBookLeafFlipNext {
+          0% {
+            transform: rotateY(0deg) skewY(0deg);
+            opacity: 0.92;
+            box-shadow: -8px 12px 28px rgba(15, 23, 42, 0.22);
+          }
+          48% {
+            transform: rotateY(-92deg) skewY(-2deg);
+            opacity: 0.96;
+            box-shadow: -22px 18px 42px rgba(15, 23, 42, 0.36);
+          }
+          100% {
+            transform: rotateY(-180deg) skewY(0deg);
+            opacity: 0;
+            box-shadow: 10px 10px 26px rgba(15, 23, 42, 0.14);
+          }
+        }
+        @keyframes technikBookLeafFlipPrev {
+          0% {
+            transform: rotateY(0deg) skewY(0deg);
+            opacity: 0.92;
+            box-shadow: 8px 12px 28px rgba(15, 23, 42, 0.22);
+          }
+          48% {
+            transform: rotateY(92deg) skewY(2deg);
+            opacity: 0.96;
+            box-shadow: 22px 18px 42px rgba(15, 23, 42, 0.36);
+          }
+          100% {
+            transform: rotateY(180deg) skewY(0deg);
+            opacity: 0;
+            box-shadow: -10px 10px 26px rgba(15, 23, 42, 0.14);
+          }
+        }
+        @keyframes technikSingleShiftNext {
+          0% {
+            opacity: 0.65;
+            transform: translateX(44px) rotateY(-11deg) scale(0.98);
+          }
+          100% {
+            opacity: 1;
+            transform: translateX(0) rotateY(0deg) scale(1);
+          }
+        }
+        @keyframes technikSingleShiftPrev {
+          0% {
+            opacity: 0.65;
+            transform: translateX(-44px) rotateY(11deg) scale(0.98);
+          }
+          100% {
+            opacity: 1;
+            transform: translateX(0) rotateY(0deg) scale(1);
+          }
+        }
+        .technik-book-stage {
+          perspective: 2400px;
+          transform-style: preserve-3d;
+          position: relative;
+        }
+        .technik-spread-anim-next [data-spread-side="left"] {
+          animation: technikSpreadLeftReveal 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .technik-spread-anim-next [data-spread-side="right"] {
+          animation: technikSpreadRightArrive 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .technik-spread-anim-prev [data-spread-side="right"] {
+          animation: technikSpreadRightReveal 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .technik-spread-anim-prev [data-spread-side="left"] {
+          animation: technikSpreadLeftArrive 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .technik-single-anim-next > div {
+          animation: technikSingleShiftNext 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .technik-single-anim-prev > div {
+          animation: technikSingleShiftPrev 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .technik-turn-leaf-next {
+          position: absolute;
+          top: 0;
+          bottom: 0;
+          left: 50%;
+          width: 50%;
+          transform-origin: left center;
+          transform-style: preserve-3d;
+          backface-visibility: visible;
+          pointer-events: none;
+          border-radius: 2px 8px 8px 2px;
+          background: linear-gradient(90deg, rgba(148, 163, 184, 0.35) 0%, rgba(255, 255, 255, 0.94) 14%, rgba(248, 250, 252, 0.88) 76%, rgba(203, 213, 225, 0.42) 100%);
+          animation: technikBookLeafFlipNext 0.48s cubic-bezier(0.45, 0.05, 0.55, 0.95) forwards;
+          z-index: 25;
+        }
+        .technik-turn-leaf-prev {
+          position: absolute;
+          top: 0;
+          bottom: 0;
+          right: 50%;
+          width: 50%;
+          transform-origin: right center;
+          transform-style: preserve-3d;
+          backface-visibility: visible;
+          pointer-events: none;
+          border-radius: 8px 2px 2px 8px;
+          background: linear-gradient(270deg, rgba(148, 163, 184, 0.35) 0%, rgba(255, 255, 255, 0.94) 14%, rgba(248, 250, 252, 0.88) 76%, rgba(203, 213, 225, 0.42) 100%);
+          animation: technikBookLeafFlipPrev 0.48s cubic-bezier(0.45, 0.05, 0.55, 0.95) forwards;
+          z-index: 25;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .technik-spread-anim-next [data-spread-side="left"],
+          .technik-spread-anim-next [data-spread-side="right"],
+          .technik-spread-anim-prev [data-spread-side="left"],
+          .technik-spread-anim-prev [data-spread-side="right"],
+          .technik-single-anim-next > div,
+          .technik-single-anim-prev > div,
+          .technik-turn-leaf-next,
+          .technik-turn-leaf-prev {
+            animation: none !important;
+          }
+        }
+        @media (max-width: 768px) {
+          .technik-pdf-toolbar {
+            padding: 8px 10px !important;
+            gap: 6px !important;
+          }
+          .technik-pdf-title {
+            max-width: 140px !important;
+            font-size: 0.8rem !important;
+          }
+          .technik-pdf-sidebar {
+            position: fixed !important;
+            top: 0;
+            bottom: 0;
+            left: 0;
+            width: min(260px, 82vw) !important;
+            box-shadow: 12px 0 36px rgba(2, 6, 23, 0.45);
+          }
+          .technik-pdf-footer {
+            font-size: 0.68rem !important;
+            padding: 6px 10px !important;
+          }
+        }
       `}</style>
 
       {/* Top Toolbar */}
       <div
+        className="technik-pdf-toolbar"
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -1082,7 +1339,7 @@ export default function SecurePdfViewer({
           </span>
 
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 700, fontSize: '0.88rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '220px' }}>
+            <div className="technik-pdf-title" style={{ fontWeight: 700, fontSize: '0.88rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '220px' }}>
               {title}
             </div>
           </div>
@@ -1091,9 +1348,9 @@ export default function SecurePdfViewer({
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
           <button
             type="button"
-            onClick={() => goToPage(pageNum - (viewMode === 'spread' ? 2 : 1))}
-            disabled={pageNum <= 1 || loading}
-            style={btnStyle}
+            onClick={() => goToPage(stepReaderPage(pageNum, numPages, viewMode, -1))}
+            disabled={!canPrev || loading}
+            style={{ ...btnStyle, opacity: !canPrev || loading ? 0.5 : 1 }}
             title="Previous Page"
             aria-label="Previous Page"
           >
@@ -1127,29 +1384,43 @@ export default function SecurePdfViewer({
               }}
             />
             <span aria-live="polite" style={{ color: '#64748b' }}>
-              / {numPages || '—'}
+              {viewMode === 'spread' && pagesToRender.length === 2
+                ? `–${pagesToRender[1]} / ${numPages || '—'}`
+                : `/ ${numPages || '—'}`}
             </span>
           </form>
 
           <button
             type="button"
-            onClick={() => goToPage(pageNum + (viewMode === 'spread' ? 2 : 1))}
-            disabled={!numPages || pageNum >= numPages || loading}
-            style={btnStyle}
+            onClick={() => goToPage(stepReaderPage(pageNum, numPages, viewMode, 1))}
+            disabled={!canNext || loading}
+            style={{ ...btnStyle, opacity: !canNext || loading ? 0.5 : 1 }}
             title="Next Page"
             aria-label="Next Page"
           >
             <ChevronRight size={15} />
           </button>
 
-          <button type="button" onClick={() => setScale((s) => clampZoom(s - 0.15))} style={btnStyle} title="Zoom Out" aria-label="Zoom Out">
+          <button
+            type="button"
+            onClick={() => {
+              manualZoomRef.current = true;
+              setScale((s) => clampZoom(s - 0.15));
+            }}
+            style={btnStyle}
+            title="Zoom Out"
+            aria-label="Zoom Out"
+          >
             <ZoomOut size={14} />
           </button>
 
           <select
             aria-label="Zoom level"
             value={Math.round(scale * 100)}
-            onChange={(e) => setScale(clampZoom(Number(e.target.value) / 100))}
+            onChange={(e) => {
+              manualZoomRef.current = true;
+              setScale(clampZoom(Number(e.target.value) / 100));
+            }}
             style={{ ...btnStyle, padding: '5px 6px' }}
           >
             {[50, 75, 100, 120, 150, 200, 250].map((pct) => (
@@ -1160,7 +1431,16 @@ export default function SecurePdfViewer({
             )}
           </select>
 
-          <button type="button" onClick={() => setScale((s) => clampZoom(s + 0.15))} style={btnStyle} title="Zoom In" aria-label="Zoom In">
+          <button
+            type="button"
+            onClick={() => {
+              manualZoomRef.current = true;
+              setScale((s) => clampZoom(s + 0.15));
+            }}
+            style={btnStyle}
+            title="Zoom In"
+            aria-label="Zoom In"
+          >
             <ZoomIn size={14} />
           </button>
 
@@ -1170,7 +1450,15 @@ export default function SecurePdfViewer({
           <button type="button" onClick={() => applyFitMode('fit-page')} style={btnStyle} title="Fit to Page">
             <Minimize2 size={14} />
           </button>
-          <button type="button" onClick={() => setScale(1.0)} style={btnStyle} title="Actual Size (100%)">
+          <button
+            type="button"
+            onClick={() => {
+              manualZoomRef.current = true;
+              setScale(1.0);
+            }}
+            style={btnStyle}
+            title="Actual Size (100%)"
+          >
             100%
           </button>
 
@@ -1248,6 +1536,7 @@ export default function SecurePdfViewer({
       <div style={{ display: 'flex', flex: 1, minHeight: 0, position: 'relative' }}>
         {sidebarOpen && (
           <aside
+            className="technik-pdf-sidebar"
             style={{
               width: '240px',
               flexShrink: 0,
@@ -1452,37 +1741,113 @@ export default function SecurePdfViewer({
             >
               <ShieldAlert size={26} style={{ margin: '0 auto 8px' }} />
               <div>{errorMsg}</div>
+              <button
+                type="button"
+                onClick={() => setRetryCount((c) => c + 1)}
+                style={{
+                  marginTop: '14px',
+                  padding: '8px 18px',
+                  borderRadius: '9px',
+                  border: '1px solid rgba(255, 255, 255, 0.25)',
+                  background: '#ef4444',
+                  color: '#ffffff',
+                  fontWeight: 700,
+                  fontSize: '0.82rem',
+                  cursor: 'pointer'
+                }}
+              >
+                Retry Loading PDF
+              </button>
             </div>
           )}
 
           {!errorMsg && pdfDoc && (
             <div
+              key={
+                viewMode === 'continuous'
+                  ? 'continuous-wrap'
+                  : `stage-${viewMode}-${pagesToRender.join('-')}`
+              }
+              className={`technik-book-stage ${
+                viewMode === 'spread' && pageTurn.active
+                  ? `technik-spread-anim-${pageTurn.dir}`
+                  : viewMode === 'single' && pageTurn.active
+                    ? `technik-single-anim-${pageTurn.dir}`
+                    : ''
+              }`}
               style={{
                 display: 'flex',
                 flexDirection: viewMode === 'spread' ? 'row' : 'column',
-                flexWrap: viewMode === 'spread' ? 'wrap' : 'nowrap',
+                flexWrap: 'nowrap',
                 justifyContent: 'center',
                 alignItems: 'center',
-                gap: '20px',
+                gap: viewMode === 'spread' ? '2px' : '20px',
                 opacity: firstPageReady ? 1 : 0,
                 filter: deterrence.obscured ? 'blur(40px)' : 'none',
                 transition: 'opacity 0.18s ease, filter 0.1s ease'
               }}
             >
-              {pagesToRender.map((pNum) => (
-                <PdfPageCanvas
-                  key={`${pNum}-${viewMode}`}
-                  pdfDoc={pdfDoc}
-                  pageNum={pNum}
-                  scale={scale}
-                  rotation={rotation}
-                  viewerLabel={resolvedWatermarkLabel}
-                  liveStamp={liveStamp}
-                  onPageMetrics={handlePageMetrics}
-                  onVisiblePage={viewMode === 'continuous' ? handleVisiblePage : undefined}
-                  onPageRendered={handlePageRendered}
+              {pagesToRender.map((pNum, idx) => {
+                const isTwoPageSpread = viewMode === 'spread' && pagesToRender.length === 2;
+                const spreadSide = isTwoPageSpread ? (idx === 0 ? 'left' : 'right') : null;
+                const spreadStyle = isTwoPageSpread
+                  ? {
+                      borderRadius: idx === 0 ? '8px 2px 2px 8px' : '2px 8px 8px 2px',
+                      boxShadow:
+                        idx === 0
+                          ? 'inset -18px 0 24px -18px rgba(15, 23, 42, 0.3), -6px 18px 42px rgba(2, 6, 23, 0.34)'
+                          : 'inset 18px 0 24px -18px rgba(15, 23, 42, 0.3), 6px 18px 42px rgba(2, 6, 23, 0.34)'
+                    }
+                  : null;
+                return (
+                  <PdfPageCanvas
+                    key={`${pNum}-${viewMode}`}
+                    pdfDoc={pdfDoc}
+                    pageNum={pNum}
+                    scale={scale}
+                    rotation={rotation}
+                    viewerLabel={resolvedWatermarkLabel}
+                    liveStamp={liveStamp}
+                    eager={viewMode !== 'continuous'}
+                    spreadSide={spreadSide}
+                    wrapperStyle={spreadStyle}
+                    fallbackMetrics={pageMetricsMap[pNum] || pageMetricsMap[1] || null}
+                    onPageMetrics={handlePageMetrics}
+                    onVisiblePage={viewMode === 'continuous' ? handleVisiblePage : undefined}
+                    onPageRendered={handlePageRendered}
+                  />
+                );
+              })}
+
+              {viewMode === 'spread' && pagesToRender.length === 2 && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    bottom: 0,
+                    left: '50%',
+                    width: '28px',
+                    transform: 'translateX(-50%)',
+                    background:
+                      'linear-gradient(90deg, rgba(15,23,42,0) 0%, rgba(15,23,42,0.16) 46%, rgba(15,23,42,0.34) 50%, rgba(15,23,42,0.16) 54%, rgba(15,23,42,0) 100%)',
+                    pointerEvents: 'none',
+                    zIndex: 15
+                  }}
                 />
-              ))}
+              )}
+
+              {viewMode === 'spread' &&
+                pagesToRender.length === 2 &&
+                pageTurn.active &&
+                firstPageReady &&
+                !deterrence.obscured && (
+                  <div
+                    key={`turn-leaf-${pageTurn.id}`}
+                    aria-hidden="true"
+                    className={pageTurn.dir === 'next' ? 'technik-turn-leaf-next' : 'technik-turn-leaf-prev'}
+                  />
+                )}
             </div>
           )}
 
@@ -1546,26 +1911,56 @@ export default function SecurePdfViewer({
               <h3 style={{ margin: '0 0 8px', fontSize: '1.25rem', color: '#fda4af' }}>
                 {deterrence.reason || 'Content hidden. Return to this window to continue reading.'}
               </h3>
-              {deterrence.displayMediaBlocked && (
-                <button
-                  type="button"
-                  onClick={() => setDeterrence((prev) => reduceDeterrenceState(prev, { type: 'CLEAR_DISPLAY_MEDIA_BLOCK' }))}
-                  style={{
-                    marginTop: '14px',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    padding: '10px 22px',
-                    borderRadius: '10px',
-                    border: 'none',
-                    background: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
-                    color: '#ffffff',
-                    fontWeight: 700,
-                    cursor: 'pointer'
-                  }}
-                >
-                  <ShieldCheck size={16} /> Resume Protected Reading
-                </button>
+              <p style={{ margin: '0 0 14px', fontSize: '0.85rem', color: '#cbd5e1', maxWidth: '460px' }}>
+                {deterrence.printScreenActive
+                  ? 'Security hold active for 2 seconds after capture key press.'
+                  : 'Reading automatically pauses whenever focus leaves this tab or window.'}
+              </p>
+              {!deterrence.printScreenActive && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', justifyContent: 'center' }}>
+                  <button
+                    type="button"
+                    onClick={handleResumeReading}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      padding: '10px 22px',
+                      borderRadius: '10px',
+                      border: 'none',
+                      background: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
+                      color: '#ffffff',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      boxShadow: '0 8px 20px rgba(99, 102, 241, 0.35)'
+                    }}
+                  >
+                    <ShieldCheck size={16} /> Resume Protected Reading
+                  </button>
+                  {!isFullscreen && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleResumeReading();
+                        toggleFullscreen();
+                      }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '7px',
+                        padding: '10px 18px',
+                        borderRadius: '10px',
+                        border: '1px solid rgba(148, 163, 184, 0.4)',
+                        background: 'rgba(30, 41, 59, 0.85)',
+                        color: '#f8fafc',
+                        fontWeight: 700,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Maximize size={15} /> Resume in Fullscreen
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -1574,6 +1969,7 @@ export default function SecurePdfViewer({
 
       {/* Footer Security Bar */}
       <div
+        className="technik-pdf-footer"
         style={{
           padding: '6px 18px',
           background: isLight ? '#ffffff' : 'rgba(15, 23, 42, 0.96)',
@@ -1609,4 +2005,9 @@ export default function SecurePdfViewer({
       )}
     </div>
   );
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(viewerContent, document.body);
+  }
+  return viewerContent;
 }

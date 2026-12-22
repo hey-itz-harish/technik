@@ -809,7 +809,7 @@ const styles = {
   /* 4. VISION & MISSION SECTION */
   vmGrid: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
     gap: '1.5rem',
     alignItems: 'center',
   },
@@ -897,7 +897,7 @@ const styles = {
   /* 5. LEADERSHIP SECTION */
   leadershipGrid: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 250px), 1fr))',
     gap: '1.25rem',
     marginTop: '1rem',
   },

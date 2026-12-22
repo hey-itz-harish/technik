@@ -849,7 +849,7 @@ const styles = {
   /* 3. MIDDLE TWO-COLUMN SECTION */
   middleTwoColGrid: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
     gap: '1rem',
     marginTop: '1rem',
   },
@@ -1075,7 +1075,7 @@ const styles = {
   },
   faqGrid: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
     gap: '0.65rem',
     marginTop: '0.85rem',
   },

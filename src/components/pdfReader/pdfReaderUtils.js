@@ -467,6 +467,11 @@ export function reduceDeterrenceState(prev, action) {
     case 'CLEAR_DISPLAY_MEDIA_BLOCK':
       next.displayMediaBlocked = false;
       break;
+    case 'RESUME_READING':
+      next.windowBlurred = false;
+      next.documentHidden = false;
+      next.displayMediaBlocked = false;
+      break;
     case 'KEYUP_NON_RELEASE':
       // Intentionally does NOT clear obscured state on generic keyup
       return prev;
@@ -488,4 +493,102 @@ export function reduceDeterrenceState(prev, action) {
     next.reason = '';
   }
   return next;
+}
+
+/**
+ * ============================================================================
+ * Function      : getVisiblePagesForMode
+ * Module / Part : Navigation & Spread Layout Utility (pdfReaderUtils)
+ * Used In Pages : /schools, /admin, /technik-portal (SecurePdfViewer.jsx), pdfReader.test.mjs
+ * Description   : Computes the ordered array of 1-based page numbers to render for the active
+ *                 view mode ('single', 'continuous', or two-page 'spread').
+ * Parameters    : {number} pageNum - Active 1-based page number
+ *                 {number} numPages - Total document page count
+ *                 {string} viewMode - Viewer mode ('single' | 'continuous' | 'spread')
+ * Returns       : {number[]} Ordered 1-based page numbers visible in the viewport
+ * Conditions    :
+ *   - Condition 1: Returns [] when numPages is falsy or <= 0.
+ *   - Condition 2: Returns [1..numPages] in 'continuous' mode and pairs [left, right] in 'spread' mode.
+ *   - Condition 3: Aligns even pageNum > 1 to its odd-numbered left partner in 'spread' mode, omitting right if past numPages.
+ * Side Effects  : None (pure layout helper)
+ * ============================================================================
+ */
+export function getVisiblePagesForMode(pageNum, numPages, viewMode) {
+  const total = Math.floor(Number(numPages) || 0);
+  if (total <= 0) return [];
+  const current = clampPage(pageNum, total);
+
+  if (viewMode === 'continuous') {
+    return Array.from({ length: total }, (_, idx) => idx + 1);
+  }
+  if (viewMode === 'spread') {
+    const left = current % 2 === 0 && current > 1 ? current - 1 : current;
+    const right = left + 1 <= total ? left + 1 : null;
+    return right ? [left, right] : [left];
+  }
+  return [current];
+}
+
+/**
+ * ============================================================================
+ * Function      : stepReaderPage
+ * Module / Part : Navigation & Spread Layout Utility (pdfReaderUtils)
+ * Used In Pages : /schools, /admin, /technik-portal (SecurePdfViewer.jsx), pdfReader.test.mjs
+ * Description   : Computes the next or previous target page number for a navigation step,
+ *                 advancing by 2-page spreads in 'spread' mode and aligning to the spread's left page.
+ * Parameters    : {number} pageNum - Current 1-based page number
+ *                 {number} numPages - Total document page count
+ *                 {string} viewMode - Viewer mode ('single' | 'continuous' | 'spread')
+ *                 {number} direction - Negative for previous (-1), positive for next (+1)
+ * Returns       : {number} Clamped 1-based target page number
+ * Conditions    :
+ *   - Condition 1: Advances by +/-1 page in 'single' or 'continuous' modes.
+ *   - Condition 2: Aligns current spread to its left page (odd index) before stepping +/-2 in 'spread' mode.
+ *   - Condition 3: Clamps the computed page strictly between 1 and Math.max(1, numPages).
+ * Side Effects  : None (pure navigation helper)
+ * ============================================================================
+ */
+export function stepReaderPage(pageNum, numPages, viewMode, direction) {
+  const total = Math.max(1, Math.floor(Number(numPages) || 1));
+  const current = clampPage(pageNum, total);
+  const stepSign = direction < 0 ? -1 : 1;
+
+  if (viewMode === 'spread') {
+    const left = current % 2 === 0 && current > 1 ? current - 1 : current;
+    return clampPage(left + stepSign * 2, total);
+  }
+  return clampPage(current + stepSign, total);
+}
+
+/**
+ * ============================================================================
+ * Function      : canStepReaderPage
+ * Module / Part : Navigation & Spread Layout Utility (pdfReaderUtils)
+ * Used In Pages : /schools, /admin, /technik-portal (SecurePdfViewer.jsx), pdfReader.test.mjs
+ * Description   : Determines whether moving backward or forward is valid from the current page/spread
+ *                 so toolbar buttons and animations do not trigger on boundary spreads.
+ * Parameters    : {number} pageNum - Current 1-based page number
+ *                 {number} numPages - Total document page count
+ *                 {string} viewMode - Viewer mode ('single' | 'continuous' | 'spread')
+ *                 {number} direction - Negative for previous (-1), positive for next (+1)
+ * Returns       : {boolean} True if stepping in the requested direction changes the visible page/spread
+ * Conditions    :
+ *   - Condition 1: Returns false when total <= 1.
+ *   - Condition 2: Checks whether left > 1 (backward) or right < total (forward) in 'spread' mode.
+ *   - Condition 3: Checks current > 1 (backward) or current < total (forward) in 'single'/'continuous' mode.
+ * Side Effects  : None (pure navigation predicate)
+ * ============================================================================
+ */
+export function canStepReaderPage(pageNum, numPages, viewMode, direction) {
+  const total = Math.floor(Number(numPages) || 0);
+  if (total <= 1) return false;
+  const current = clampPage(pageNum, total);
+
+  if (viewMode === 'spread') {
+    const left = current % 2 === 0 && current > 1 ? current - 1 : current;
+    if (direction < 0) return left > 1;
+    const right = left + 1 <= total ? left + 1 : left;
+    return right < total;
+  }
+  return direction < 0 ? current > 1 : current < total;
 }

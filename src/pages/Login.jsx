@@ -218,18 +218,25 @@ export default function Login({ defaultCategory }) {
         const targetEmail = res.email || identifier.trim();
         setVerifiedEmail(targetEmail);
 
-        // Check if MS Authenticator is set up for this school
+        // Check if Authenticator App is enabled for this school or coordinator
+        let hasAuthApp = false;
         try {
           const mfaRes = await getMfaStatusApi({ email: targetEmail });
-          setMsAuthEnabled(!!mfaRes.msAuthEnabled);
+          hasAuthApp = !!mfaRes.msAuthEnabled;
+          setMsAuthEnabled(hasAuthApp);
         } catch {
           setMsAuthEnabled(false);
         }
 
         setAuthStep('otp');
+        setMfaMode('mail');
         setResendTimer(60);
         setCanResend(false);
-        setLoginSuccessMsg(`Verification code sent to ${targetEmail}`);
+        setLoginSuccessMsg(
+          hasAuthApp
+            ? `Verification code sent to ${targetEmail} (or use your Authenticator App)`
+            : `Verification code sent to ${targetEmail}`
+        );
       } else if (activeCategory === 'student') {
         const res = await loginStudentApi({ email: identifier.trim(), password });
         const targetEmail = res.email || identifier.trim();
@@ -411,6 +418,13 @@ export default function Login({ defaultCategory }) {
         if (res?.csrfToken) sessionStorage.setItem('technik_csrf_token', res.csrfToken);
         if (res?.token) sessionStorage.setItem('technik_access_token', res.token);
         if (res?.school?.id) sessionStorage.setItem('technik_school_id', res.school.id);
+        if (res?.school) {
+          try {
+            sessionStorage.setItem('technik_school_details', JSON.stringify(res.school));
+          } catch {
+            // ignore
+          }
+        }
         sessionStorage.setItem('technik_school_authenticated', 'true');
         navigate('/schools');
       } else if (activeCategory === 'student') {
@@ -463,11 +477,22 @@ export default function Login({ defaultCategory }) {
       case 'student':
         return {
           title: 'Student Portal',
-          accentColor: '#10b981',
+          accentColor: '#059669',
           gradientBg: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-          lightBg: 'rgba(16, 185, 129, 0.08)',
-          borderColor: 'rgba(16, 185, 129, 0.3)',
-          icon: <GraduationCap size={22} color="#10b981" />,
+          titleGradient: 'linear-gradient(135deg, #0f172a 0%, #0f172a 26%, #047857 64%, #10b981 100%)',
+          lightBg: '#ecfdf5',
+          borderColor: 'rgba(16, 185, 129, 0.35)',
+          rgbPrimary: '16, 185, 129',
+          rgbSecondary: '5, 150, 105',
+          rgbAccent: '52, 211, 153',
+          icon: <GraduationCap size={20} color="#059669" />,
+          headerVisual: (
+            <img
+              src={logoImg}
+              alt="Technik Olympiad Crest"
+              style={{ width: '32px', height: '32px', objectFit: 'contain' }}
+            />
+          ),
           subtitle: 'Sign in to access exam schedule, view Olympiad scorecards & download awards.',
           identifierLabel: 'Student Email or Roll Number / ID',
           identifierPlaceholder: 'e.g. student@gmail.com or OLY-2026-482',
@@ -479,8 +504,12 @@ export default function Login({ defaultCategory }) {
           title: 'Technik Portal',
           accentColor: '#4f46e5',
           gradientBg: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
+          titleGradient: 'linear-gradient(135deg, #0f172a 0%, #0f172a 26%, #4338ca 64%, #8b5cf6 100%)',
           lightBg: '#eef2ff',
           borderColor: 'rgba(99, 102, 241, 0.35)',
+          rgbPrimary: '99, 102, 241',
+          rgbSecondary: '139, 92, 246',
+          rgbAccent: '56, 189, 248',
           icon: <ShieldCheck size={20} color="#4338ca" />,
           headerVisual: (
             <img
@@ -500,10 +529,21 @@ export default function Login({ defaultCategory }) {
         return {
           title: 'School Portal',
           accentColor: '#0284c7',
-          gradientBg: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-          lightBg: 'rgba(2, 132, 199, 0.08)',
-          borderColor: 'rgba(2, 132, 199, 0.3)',
-          icon: <School size={22} color="#0284c7" />,
+          gradientBg: 'linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%)',
+          titleGradient: 'linear-gradient(135deg, #0f172a 0%, #0f172a 26%, #0369a1 64%, #0ea5e9 100%)',
+          lightBg: '#f0f9ff',
+          borderColor: 'rgba(2, 132, 199, 0.35)',
+          rgbPrimary: '2, 132, 199',
+          rgbSecondary: '14, 165, 233',
+          rgbAccent: '56, 189, 248',
+          icon: <School size={20} color="#0284c7" />,
+          headerVisual: (
+            <img
+              src={logoImg}
+              alt="Technik Olympiad Crest"
+              style={{ width: '32px', height: '32px', objectFit: 'contain' }}
+            />
+          ),
           subtitle: 'Sign in to manage student enrollments, submit nominations & evaluate assessments.',
           identifierLabel: 'Coordinator / School Email or School Code',
           identifierPlaceholder: 'e.g. coordinator@school.edu.in or SCH-CHENNAI-CBSE-A1B2C3',
@@ -514,13 +554,16 @@ export default function Login({ defaultCategory }) {
   };
 
   const cat = getCategoryDetails();
-  const isTechnikTheme = activeCategory === 'technik';
+  const isTechnikTheme = true;
 
   return (
     <div
       className={isTechnikTheme ? 'login-portal-technik-theme' : ''}
       style={{
         ...styles.pageContainer,
+        '--login-rgb-1': cat.rgbPrimary,
+        '--login-rgb-2': cat.rgbSecondary,
+        '--login-rgb-3': cat.rgbAccent,
         ...(isTechnikTheme
           ? {
               background: '#f5f7fb',
@@ -575,8 +618,8 @@ export default function Login({ defaultCategory }) {
           position: absolute;
           inset: -36px;
           background-image:
-            linear-gradient(to right, rgba(99, 102, 241, 0.055) 1px, transparent 1px),
-            linear-gradient(to bottom, rgba(99, 102, 241, 0.055) 1px, transparent 1px);
+            linear-gradient(to right, rgba(var(--login-rgb-1), 0.06) 1px, transparent 1px),
+            linear-gradient(to bottom, rgba(var(--login-rgb-1), 0.06) 1px, transparent 1px);
           background-size: 36px 36px;
           animation: loginGridDrift 22s linear infinite;
           -webkit-mask-image: radial-gradient(ellipse 85% 80% at 50% 45%, #000 35%, transparent 100%);
@@ -589,7 +632,7 @@ export default function Login({ defaultCategory }) {
           width: 560px;
           height: 560px;
           border-radius: 50%;
-          background: radial-gradient(circle, rgba(99, 102, 241, 0.16) 0%, rgba(99, 102, 241, 0.04) 45%, transparent 72%);
+          background: radial-gradient(circle, rgba(var(--login-rgb-1), 0.16) 0%, rgba(var(--login-rgb-1), 0.04) 45%, transparent 72%);
           animation: loginAuroraBreathe 16s ease-in-out infinite;
         }
         .login-pro-aurora-violet {
@@ -599,7 +642,7 @@ export default function Login({ defaultCategory }) {
           width: 620px;
           height: 620px;
           border-radius: 50%;
-          background: radial-gradient(circle, rgba(168, 85, 247, 0.14) 0%, rgba(217, 70, 239, 0.05) 45%, transparent 72%);
+          background: radial-gradient(circle, rgba(var(--login-rgb-2), 0.14) 0%, rgba(var(--login-rgb-2), 0.05) 45%, transparent 72%);
           animation: loginAuroraCounter 20s ease-in-out infinite;
         }
         .login-pro-aurora-sky {
@@ -609,35 +652,53 @@ export default function Login({ defaultCategory }) {
           width: 380px;
           height: 380px;
           border-radius: 50%;
-          background: radial-gradient(circle, rgba(56, 189, 248, 0.09) 0%, transparent 70%);
+          background: radial-gradient(circle, rgba(var(--login-rgb-3), 0.11) 0%, transparent 70%);
           animation: loginAuroraBreathe 24s ease-in-out 3s infinite;
         }
         .login-pro-beam-h1 {
           position: absolute;
-          top: 22%;
+          top: 18%;
           left: 0;
-          width: 32%;
-          height: 1px;
-          background: linear-gradient(90deg, transparent, rgba(99, 102, 241, 0.45), rgba(139, 92, 246, 0.2), transparent);
-          animation: loginBeamSweepX 12s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+          width: 34%;
+          height: 1.5px;
+          background: linear-gradient(90deg, transparent, rgba(var(--login-rgb-1), 0.58), rgba(var(--login-rgb-2), 0.25), transparent);
+          animation: loginBeamSweepX 8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
         }
         .login-pro-beam-h2 {
           position: absolute;
-          top: 72%;
+          top: 48%;
           left: 0;
-          width: 28%;
-          height: 1px;
-          background: linear-gradient(90deg, transparent, rgba(139, 92, 246, 0.35), rgba(56, 189, 248, 0.25), transparent);
-          animation: loginBeamSweepX 15s cubic-bezier(0.4, 0, 0.2, 1) 5s infinite;
+          width: 30%;
+          height: 1.5px;
+          background: linear-gradient(90deg, transparent, rgba(var(--login-rgb-3), 0.52), rgba(var(--login-rgb-1), 0.25), transparent);
+          animation: loginBeamSweepX 9.5s cubic-bezier(0.4, 0, 0.2, 1) 2.2s infinite;
+        }
+        .login-pro-beam-h3 {
+          position: absolute;
+          top: 78%;
+          left: 0;
+          width: 32%;
+          height: 1.5px;
+          background: linear-gradient(90deg, transparent, rgba(var(--login-rgb-2), 0.52), rgba(var(--login-rgb-3), 0.25), transparent);
+          animation: loginBeamSweepX 8.8s cubic-bezier(0.4, 0, 0.2, 1) 4.5s infinite;
         }
         .login-pro-beam-v1 {
           position: absolute;
-          left: 62%;
+          left: 28%;
           top: 0;
-          width: 1px;
+          width: 1.5px;
+          height: 32%;
+          background: linear-gradient(180deg, transparent, rgba(var(--login-rgb-1), 0.48), transparent);
+          animation: loginBeamSweepY 8.5s cubic-bezier(0.4, 0, 0.2, 1) 1.2s infinite;
+        }
+        .login-pro-beam-v2 {
+          position: absolute;
+          left: 72%;
+          top: 0;
+          width: 1.5px;
           height: 30%;
-          background: linear-gradient(180deg, transparent, rgba(99, 102, 241, 0.35), transparent);
-          animation: loginBeamSweepY 14s cubic-bezier(0.4, 0, 0.2, 1) 2.5s infinite;
+          background: linear-gradient(180deg, transparent, rgba(var(--login-rgb-2), 0.48), transparent);
+          animation: loginBeamSweepY 9.2s cubic-bezier(0.4, 0, 0.2, 1) 3.6s infinite;
         }
         @media (prefers-reduced-motion: reduce) {
           .login-pro-grid,
@@ -646,7 +707,9 @@ export default function Login({ defaultCategory }) {
           .login-pro-aurora-sky,
           .login-pro-beam-h1,
           .login-pro-beam-h2,
-          .login-pro-beam-v1 {
+          .login-pro-beam-h3,
+          .login-pro-beam-v1,
+          .login-pro-beam-v2 {
             animation: none !important;
           }
         }
@@ -661,7 +724,9 @@ export default function Login({ defaultCategory }) {
           <div className="login-pro-aurora-sky" />
           <div className="login-pro-beam-h1" />
           <div className="login-pro-beam-h2" />
+          <div className="login-pro-beam-h3" />
           <div className="login-pro-beam-v1" />
+          <div className="login-pro-beam-v2" />
         </div>
       ) : (
         <>
@@ -681,8 +746,8 @@ export default function Login({ defaultCategory }) {
           <div
             style={{
               ...styles.badgeCapsule,
-              color: isTechnikTheme ? '#4338ca' : cat.accentColor,
-              borderColor: isTechnikTheme ? '#c7d2fe' : cat.borderColor,
+              color: cat.accentColor,
+              borderColor: cat.borderColor,
               background: cat.lightBg
             }}
           >
@@ -690,27 +755,23 @@ export default function Login({ defaultCategory }) {
             <span>{cat.badgeText}</span>
           </div>
 
-          <h1
-            style={{
-              ...styles.mainTitle,
-              ...(isTechnikTheme ? { letterSpacing: '-0.03em' } : {})
-            }}
-          >
-            Technik Unified{' '}
-            <span
-              style={
-                isTechnikTheme
-                  ? {
-                      background: 'linear-gradient(135deg, #0f172a 0%, #4338ca 55%, #8b5cf6 100%)',
-                      WebkitBackgroundClip: 'text',
-                      WebkitTextFillColor: 'transparent'
-                    }
-                  : { color: cat.accentColor }
-              }
+          <div>
+            <h1
+              key={`portal-title-${activeCategory}`}
+              style={{
+                ...styles.mainTitle,
+                display: 'inline-block',
+                letterSpacing: '-0.03em',
+                color: cat.accentColor,
+                backgroundImage: cat.titleGradient,
+                backgroundClip: 'text',
+                WebkitBackgroundClip: 'text',
+                WebkitTextFillColor: 'transparent'
+              }}
             >
-              Portal Login
-            </span>
-          </h1>
+              Technik Unified Portal Login
+            </h1>
+          </div>
           <p style={styles.mainSub}>
             Secure 2-Factor Authentication gateway for Schools, Students, and Technik Conducting Professionals.
           </p>
@@ -732,9 +793,9 @@ export default function Login({ defaultCategory }) {
         )}
 
         {/* MAIN UNIFIED LOGIN CARD */}
-        <div style={styles.loginCard}>
+        <div style={styles.loginCard} className="login-card-responsive">
           {/* CATEGORY SWITCHER TABS (School | Student | Technik Portal) */}
-          <div style={styles.categoryTabRow}>
+          <div style={styles.categoryTabRow} className="login-category-tabs">
             <button
               type="button"
               onClick={() => switchCategory('school')}
@@ -746,7 +807,7 @@ export default function Login({ defaultCategory }) {
                       background: '#f0f9ff',
                       color: '#0369a1',
                       fontWeight: 800,
-                      boxShadow: '0 4px 12px rgba(2, 132, 199, 0.15)'
+                      boxShadow: '0 4px 14px rgba(2, 132, 199, 0.2)'
                     }
                   : {})
               }}
@@ -766,12 +827,12 @@ export default function Login({ defaultCategory }) {
                       background: '#ecfdf5',
                       color: '#047857',
                       fontWeight: 800,
-                      boxShadow: '0 4px 12px rgba(16, 185, 129, 0.15)'
+                      boxShadow: '0 4px 14px rgba(16, 185, 129, 0.2)'
                     }
                   : {})
               }}
             >
-              <GraduationCap size={16} color={activeCategory === 'student' ? '#10b981' : '#64748b'} />
+              <GraduationCap size={16} color={activeCategory === 'student' ? '#059669' : '#64748b'} />
               <span>Student Portal</span>
             </button>
 
@@ -963,16 +1024,22 @@ export default function Login({ defaultCategory }) {
                   gap: '0.75rem'
                 }}
               >
-                <Mail size={22} color={cat.accentColor} />
+                {mfaMode === 'msauth' ? (
+                  <Smartphone size={22} color={cat.accentColor} />
+                ) : (
+                  <Mail size={22} color={cat.accentColor} />
+                )}
                 <div style={{ fontSize: '0.84rem', color: '#1e293b' }}>
-                  A one-time verification code has been dispatched to:
+                  {mfaMode === 'msauth'
+                    ? 'Enter the 6-digit code from your Authenticator App for:'
+                    : 'A one-time verification code has been dispatched to:'}
                   <div style={{ fontWeight: 700, color: cat.accentColor, marginTop: '2px' }}>
                     {verifiedEmail || identifier}
                   </div>
                 </div>
               </div>
 
-              {/* If School and MS Authenticator is enabled, allow method toggle */}
+              {/* If School or Coordinator has Authenticator App enabled, allow Email vs Authenticator App toggle */}
               {activeCategory === 'school' && msAuthEnabled && (
                 <div style={styles.mfaToggleBox}>
                   <button
@@ -993,7 +1060,7 @@ export default function Login({ defaultCategory }) {
                       ...(mfaMode === 'msauth' ? styles.mfaToggleBtnActive : {})
                     }}
                   >
-                    <Smartphone size={14} /> Microsoft Authenticator
+                    <Smartphone size={14} /> Authenticator App
                   </button>
                 </div>
               )}
@@ -1531,6 +1598,19 @@ if (typeof document !== 'undefined') {
         flex-direction: column !important;
         align-items: flex-start !important;
         gap: 0.65rem !important;
+      }
+      .login-card-responsive {
+        padding: 1.35rem 1rem !important;
+        border-radius: 18px !important;
+      }
+      .login-category-tabs {
+        gap: 4px !important;
+        padding: 4px !important;
+      }
+      .login-category-tabs button {
+        font-size: 0.72rem !important;
+        padding: 0.55rem 0.25rem !important;
+        gap: 4px !important;
       }
     }
   `;
