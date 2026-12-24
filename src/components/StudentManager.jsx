@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { 
   Users, 
   Search, 
@@ -23,7 +23,8 @@ import {
   updateSchoolStudentApi,
   deleteSchoolStudentApi,
   bulkDeleteSchoolStudentsApi,
-  uploadSchoolStudentsExcelApi
+  uploadSchoolStudentsExcelApi,
+  getSchoolExcelUploadsApi
 } from '../services/api';
 
 const GRADE_OPTIONS = [
@@ -124,6 +125,44 @@ export default function StudentManager({
   // Excel Upload State
   const [excelFile, setExcelFile] = useState(null);
   const [isUploadingExcel, setIsUploadingExcel] = useState(false);
+  const excelInputRef = React.useRef(null);
+  const [excelUploads, setExcelUploads] = useState([]);
+  const [loadingUploads, setLoadingUploads] = useState(false);
+  const [showUploadsHistory, setShowUploadsHistory] = useState(true);
+
+  /**
+   * ============================================================================
+   * Function      : loadStudentExcelUploads
+   * Module / Part : StudentManager Upload History Fetcher (StudentManager.jsx)
+   * Used In Pages : /schools (Schools.jsx -> StudentManager)
+   * Description   : Fetches metadata for previously uploaded student roster Excel/CSV
+   *                 files (filename, uploader, timestamp, row counts) from the backend.
+   * Parameters    : None
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Sets loadingUploads true before calling getSchoolExcelUploadsApi('STUDENTS')
+   *   - Condition 2: Populates excelUploads state when res?.success is truthy
+   *   - Condition 3: Clears loadingUploads cleanly in finally even on transient errors
+   * Side Effects  : Calls GET /api/school/excel-uploads?type=STUDENTS
+   * ============================================================================
+   */
+  const loadStudentExcelUploads = useCallback(async () => {
+    setLoadingUploads(true);
+    try {
+      const res = await getSchoolExcelUploadsApi('STUDENTS');
+      if (res?.success) {
+        setExcelUploads(Array.isArray(res.uploads) ? res.uploads : []);
+      }
+    } catch {
+      // Non-blocking history load
+    } finally {
+      setLoadingUploads(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadStudentExcelUploads();
+  }, [loadStudentExcelUploads]);
 
   /**
    * ============================================================================
@@ -469,15 +508,70 @@ export default function StudentManager({
       if (schoolId) formDataUpload.append('schoolId', schoolId);
 
       const res = await uploadSchoolStudentsExcelApi(formDataUpload);
-      showToast('success', `Import complete: ${res.imported || res.count || 'Students'} records saved.`);
+      const added = Number(res?.importedCount ?? res?.imported ?? 0);
+      const updated = Number(res?.updatedCount ?? 0);
+      const skipped = Number(res?.failedCount ?? 0);
+      const summaryParts = [];
+      if (added > 0) summaryParts.push(`${added} added`);
+      if (updated > 0) summaryParts.push(`${updated} updated`);
+      if (skipped > 0) summaryParts.push(`${skipped} skipped`);
+      const summaryText = summaryParts.length > 0 ? summaryParts.join(', ') : `${res?.totalRows || res?.count || 'Students'} processed`;
+      showToast('success', `Import complete: ${summaryText}.`);
       setIsExcelModalOpen(false);
       setExcelFile(null);
+      if (excelInputRef.current) excelInputRef.current.value = '';
+      await loadStudentExcelUploads();
       if (onRefresh) await onRefresh();
     } catch (err) {
       showToast('error', err.message || 'Failed to import Excel/CSV file');
     } finally {
       setIsUploadingExcel(false);
     }
+  };
+
+  /**
+   * ============================================================================
+   * Function      : handleOpenExcelModal
+   * Module / Part : StudentManager Modal Helper (StudentManager.jsx)
+   * Used In Pages : /schools (Schools.jsx -> StudentManager)
+   * Description   : Clears any previously chosen Excel/CSV file state and native
+   *                 file input value before opening the bulk student import modal.
+   * Parameters    : None
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Resets `excelFile` state to `null`
+   *   - Condition 2: Clears `excelInputRef.current.value` if mounted in DOM
+   *   - Condition 3: Opens the import modal by setting `isExcelModalOpen` to `true`
+   * Side Effects  : Updates `excelFile`, `excelInputRef`, and `isExcelModalOpen` state
+   * ============================================================================
+   */
+  const handleOpenExcelModal = () => {
+    setExcelFile(null);
+    if (excelInputRef.current) excelInputRef.current.value = '';
+    setIsExcelModalOpen(true);
+  };
+
+  /**
+   * ============================================================================
+   * Function      : handleCloseExcelModal
+   * Module / Part : StudentManager Modal Helper (StudentManager.jsx)
+   * Used In Pages : /schools (Schools.jsx -> StudentManager)
+   * Description   : Closes the bulk student import modal and discards any selected
+   *                 file so reopening Import Excel starts with a clean file picker.
+   * Parameters    : None
+   * Returns       : {void}
+   * Conditions    :
+   *   - Condition 1: Ignores close requests while `isUploadingExcel` is true
+   *   - Condition 2: Resets `excelFile` to `null` and clears `excelInputRef.current.value`
+   *   - Condition 3: Closes the modal via `setIsExcelModalOpen(false)`
+   * Side Effects  : Updates `excelFile`, `excelInputRef`, and `isExcelModalOpen` state
+   * ============================================================================
+   */
+  const handleCloseExcelModal = () => {
+    if (isUploadingExcel) return;
+    setIsExcelModalOpen(false);
+    setExcelFile(null);
+    if (excelInputRef.current) excelInputRef.current.value = '';
   };
 
   // Download Sample CSV
@@ -547,7 +641,7 @@ export default function StudentManager({
           )}
 
           <button 
-            onClick={() => setIsExcelModalOpen(true)}
+            onClick={handleOpenExcelModal}
             style={styles.secondaryBtn}
           >
             <FileSpreadsheet size={16} />
@@ -606,6 +700,115 @@ export default function StudentManager({
             </select>
           </div>
         </div>
+      </div>
+
+      {/* Uploaded Student Excel Files History */}
+      <div
+        style={{
+          background: '#ffffff',
+          border: '1px solid #e2e8f0',
+          borderRadius: '14px',
+          padding: '14px 18px',
+          marginBottom: '16px',
+          boxShadow: '0 4px 14px -8px rgba(15, 23, 42, 0.08)'
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <FileSpreadsheet size={17} color="#059669" />
+            <strong style={{ fontSize: '0.92rem', color: '#0f172a' }}>
+              Uploaded Student Excel Files ({excelUploads.length})
+            </strong>
+            <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
+              Tracks filename, uploader identity, and upload timestamp
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              type="button"
+              onClick={loadStudentExcelUploads}
+              style={{
+                padding: '5px 10px',
+                borderRadius: '8px',
+                border: '1px solid #cbd5e1',
+                background: '#f8fafc',
+                color: '#334155',
+                fontSize: '0.76rem',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              {loadingUploads ? 'Refreshing...' : 'Refresh'}
+            </button>
+            {excelUploads.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowUploadsHistory((prev) => !prev)}
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  background: '#ffffff',
+                  color: '#334155',
+                  fontSize: '0.76rem',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                {showUploadsHistory ? 'Hide' : 'Show'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {showUploadsHistory && (
+          excelUploads.length === 0 ? (
+            <div style={{ marginTop: '8px', fontSize: '0.8rem', color: '#64748b' }}>
+              No Excel/CSV files have been uploaded yet for this school.
+            </div>
+          ) : (
+            <div style={{ marginTop: '10px', overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '10px' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem', textAlign: 'left' }}>
+                <thead>
+                  <tr style={{ background: '#f8fafc', color: '#475569', borderBottom: '1px solid #e2e8f0' }}>
+                    <th style={{ padding: '8px 10px' }}>File Name</th>
+                    <th style={{ padding: '8px 10px' }}>Uploaded By</th>
+                    <th style={{ padding: '8px 10px' }}>Uploaded At</th>
+                    <th style={{ padding: '8px 10px' }}>Records Summary</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {excelUploads.map((up) => (
+                    <tr key={up.id} style={{ borderBottom: '1px solid #f1f5f9', color: '#0f172a' }}>
+                      <td style={{ padding: '8px 10px', fontWeight: 700 }}>
+                        {up.fileName}{' '}
+                        <span style={{ fontWeight: 500, color: '#64748b', fontSize: '0.74rem' }}>
+                          ({Math.max(0.1, (up.fileSizeBytes || 0) / 1024).toFixed(1)} KB)
+                        </span>
+                      </td>
+                      <td style={{ padding: '8px 10px' }}>
+                        <span style={{ fontWeight: 600 }}>{up.uploadedByName || up.uploadedByEmail}</span>
+                        {up.uploadedByEmail && (
+                          <span style={{ color: '#64748b', fontSize: '0.74rem', display: 'block' }}>
+                            {up.uploadedByEmail} • {up.uploadedByRole || 'SCHOOL_ADMIN'}
+                          </span>
+                        )}
+                      </td>
+                      <td style={{ padding: '8px 10px', color: '#334155', whiteSpace: 'nowrap' }}>
+                        {up.uploadedAt ? new Date(up.uploadedAt).toLocaleString('en-IN') : '-'}
+                      </td>
+                      <td style={{ padding: '8px 10px' }}>
+                        <span style={{ padding: '2px 8px', borderRadius: '999px', background: '#ecfdf5', color: '#047857', fontWeight: 700, fontSize: '0.73rem' }}>
+                          {up.importedCount || 0} added, {up.updatedCount || 0} updated
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
       </div>
 
       {/* Students Table */}
@@ -967,7 +1170,7 @@ export default function StudentManager({
                 <FileSpreadsheet size={20} color="#10b981" />
                 <h3 style={styles.modalTitle}>Import Students via Excel / CSV</h3>
               </div>
-              <button onClick={() => setIsExcelModalOpen(false)} style={styles.modalCloseBtn}>
+              <button onClick={handleCloseExcelModal} style={styles.modalCloseBtn}>
                 <X size={18} />
               </button>
             </div>
@@ -997,6 +1200,7 @@ export default function StudentManager({
               <div style={styles.dropZone}>
                 <Upload size={32} color="#94a3b8" style={{ marginBottom: '0.5rem' }} />
                 <input
+                  ref={excelInputRef}
                   type="file"
                   accept=".csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel"
                   onChange={(e) => setExcelFile(e.target.files?.[0] || null)}
@@ -1012,7 +1216,7 @@ export default function StudentManager({
               <div style={styles.modalFooter}>
                 <button
                   type="button"
-                  onClick={() => setIsExcelModalOpen(false)}
+                  onClick={handleCloseExcelModal}
                   style={styles.cancelBtn}
                 >
                   Cancel

@@ -55,6 +55,7 @@ import {
   requestSelfMfaSetupTokenApi,
   getMfaSetupQrSrc,
   verifyMfaSetupApi,
+  changeCoordinatorPasswordApi,
   logoutUserApi
 } from '../services/api';
 
@@ -349,6 +350,13 @@ export default function Schools() {
   }, [activeTab]); 
 
   const [coordinatorsCount, setCoordinatorsCount] = useState(0);
+  const [forcePassForm, setForcePassForm] = useState({
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: '',
+    saving: false,
+    error: ''
+  });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   // Self-service Authenticator App enrollment modal (for School Admins & Coordinators)
@@ -400,6 +408,9 @@ export default function Schools() {
       coordinatorMobile: '',
       coordinatorEmail: '',
       schoolRole: 'SCHOOL_ADMIN',
+      handlingClasses: [],
+      handlingSubjects: [],
+      mustChangePassword: false,
       activeUserEmail: '',
       olympiadAccess: false,
       prideAwardAccess: false
@@ -551,6 +562,9 @@ export default function Schools() {
             coordinatorMobile: data.coordinatorMobile || '',
             coordinatorEmail: data.coordinatorEmail || data.email || '',
             schoolRole: (data.schoolRole || 'SCHOOL_ADMIN').toUpperCase(),
+            handlingClasses: Array.isArray(data.handlingClasses) ? data.handlingClasses : [],
+            handlingSubjects: Array.isArray(data.handlingSubjects) ? data.handlingSubjects : [],
+            mustChangePassword: Boolean(data.mustChangePassword),
             activeUserEmail: data.activeUserEmail || data.email || '',
             activeUserName: data.activeUserName || data.coordinatorName || data.schoolName || '',
             olympiadAccess: Boolean(data.olympiadAccess),
@@ -1166,6 +1180,7 @@ export default function Schools() {
   const isSchoolAdminRole = schoolRole === 'SCHOOL_ADMIN';
   const isTeacherRole = schoolRole === 'TEACHER';
   const isTechnikCoordinatorRole = schoolRole === 'TECHNIK_COORDINATOR';
+  const hasOlympiadOrPrideAccess = Boolean(schoolProfile?.olympiadAccess || schoolProfile?.prideAwardAccess);
 
   // Enforce role-based portal workspace rules:
   // - SCHOOL_ADMIN: All school modules
@@ -1204,7 +1219,12 @@ export default function Schools() {
           { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
           { id: 'roster', label: 'All Students', badge: submittedRoster.length, icon: Users },
           { id: 'academic-assessment', label: 'Academic', icon: GraduationCap },
-          { id: 'coordinators', label: 'Manage Coordinators', badge: coordinatorsCount || (coordinator.name ? 1 : 0), icon: UserCheck },
+          {
+            id: 'coordinators',
+            label: hasOlympiadOrPrideAccess ? 'Manage Coordinators' : 'Handling Teachers',
+            badge: hasOlympiadOrPrideAccess ? (coordinatorsCount || (coordinator.name ? 1 : 0)) : coordinatorsCount,
+            icon: UserCheck
+          },
           ...(schoolProfile.prideAwardAccess
             ? [
                 { id: 'pride-nominated-list', label: 'Pride Nominations', badge: prideNominations.length, icon: Trophy },
@@ -1391,6 +1411,229 @@ export default function Schools() {
       setSubmitError('');
     }
   };
+
+  /**
+   * ============================================================================
+   * Function      : handleForcePasswordUpdate
+   * Module / Part : First-Login Temporary Password Change Gate (Schools.jsx)
+   * Used In Pages : /schools (Schools.jsx)
+   * Description   : Validates the coordinator or handling teacher's temporary password
+   *                 and stores a permanent password when mustChangePassword is active
+   *                 so they cannot access portal workspace tabs until updated.
+   * Parameters    : e (React.FormEvent) - Form submission event
+   * Returns       : Promise<void>
+   * Conditions    :
+   *   - Condition 1: Validates non-empty currentPassword, >= 6 char newPassword, and confirmation match.
+   *   - Condition 2: Calls changeCoordinatorPasswordApi and clears mustChangePassword on schoolProfile state.
+   *   - Condition 3: Syncs updated schoolProfile to sessionStorage on success; displays API errors inline on failure.
+   * Side Effects  : Calls POST /api/school/coordinator/change-password and updates schoolProfile & forcePassForm state.
+   * ============================================================================
+   */
+  const handleForcePasswordUpdate = async (e) => {
+    e.preventDefault();
+    const cur = forcePassForm.currentPassword;
+    const nxt = forcePassForm.newPassword.trim();
+    const cnf = forcePassForm.confirmPassword.trim();
+    if (!cur.trim()) {
+      setForcePassForm((prev) => ({ ...prev, error: 'Please enter the temporary password from your email.' }));
+      return;
+    }
+    if (nxt.length < 6) {
+      setForcePassForm((prev) => ({ ...prev, error: 'New password must be at least 6 characters.' }));
+      return;
+    }
+    if (nxt !== cnf) {
+      setForcePassForm((prev) => ({ ...prev, error: 'New password and confirmation password do not match.' }));
+      return;
+    }
+    setForcePassForm((prev) => ({ ...prev, saving: true, error: '' }));
+    try {
+      await changeCoordinatorPasswordApi({
+        currentPassword: cur,
+        newPassword: nxt,
+        confirmPassword: cnf
+      });
+      setSchoolProfile((prev) => {
+        const updated = { ...prev, mustChangePassword: false };
+        try {
+          sessionStorage.setItem('technik_school_details', JSON.stringify(updated));
+        } catch {
+          // ignore
+        }
+        return updated;
+      });
+      setForcePassForm({
+        currentPassword: '',
+        newPassword: '',
+        confirmPassword: '',
+        saving: false,
+        error: ''
+      });
+    } catch (err) {
+      setForcePassForm((prev) => ({
+        ...prev,
+        saving: false,
+        error: err.message || 'Failed to update temporary password.'
+      }));
+    }
+  };
+
+  if (schoolProfile?.mustChangePassword) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '24px',
+          background: 'linear-gradient(135deg, #f8fafc 0%, #eef2ff 55%, #f0fdfa 100%)',
+          color: '#0f172a'
+        }}
+      >
+        <form
+          onSubmit={handleForcePasswordUpdate}
+          style={{
+            width: '100%',
+            maxWidth: '460px',
+            background: '#ffffff',
+            borderRadius: '20px',
+            border: '1px solid #cbd5e1',
+            padding: '28px',
+            boxShadow: '0 24px 48px -14px rgba(15, 23, 42, 0.18)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '14px'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: '12px',
+                background: 'linear-gradient(135deg, #f59e0b 0%, #ea580c 100%)',
+                color: '#ffffff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0
+              }}
+            >
+              <Lock size={20} />
+            </div>
+            <div>
+              <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: '#0f172a' }}>
+                Change Temporary Password
+              </h2>
+              <p style={{ margin: '2px 0 0', fontSize: '0.82rem', color: '#475569' }}>
+                First-time login requires setting a personal password before accessing the School Portal.
+              </p>
+            </div>
+          </div>
+
+          {forcePassForm.error && (
+            <div
+              role="alert"
+              style={{
+                padding: '10px 13px',
+                borderRadius: '10px',
+                background: '#fef2f2',
+                border: '1px solid #fecaca',
+                color: '#991b1b',
+                fontSize: '0.82rem',
+                fontWeight: 600
+              }}
+            >
+              {forcePassForm.error}
+            </div>
+          )}
+
+          <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#334155', marginBottom: '5px' }}>
+              Temporary Password (from Email) *
+            </label>
+            <input
+              type="password"
+              value={forcePassForm.currentPassword}
+              onChange={(e) => setForcePassForm((prev) => ({ ...prev, currentPassword: e.target.value, error: '' }))}
+              placeholder="Enter temporary password"
+              style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#0f172a' }}
+              required
+            />
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#334155', marginBottom: '5px' }}>
+              New Password (min 6 characters) *
+            </label>
+            <input
+              type="password"
+              minLength={6}
+              value={forcePassForm.newPassword}
+              onChange={(e) => setForcePassForm((prev) => ({ ...prev, newPassword: e.target.value, error: '' }))}
+              placeholder="Create a new personal password"
+              style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#0f172a' }}
+              required
+            />
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#334155', marginBottom: '5px' }}>
+              Confirm New Password *
+            </label>
+            <input
+              type="password"
+              minLength={6}
+              value={forcePassForm.confirmPassword}
+              onChange={(e) => setForcePassForm((prev) => ({ ...prev, confirmPassword: e.target.value, error: '' }))}
+              placeholder="Re-enter new password"
+              style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#0f172a' }}
+              required
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={forcePassForm.saving}
+            style={{
+              padding: '11px 18px',
+              borderRadius: '10px',
+              border: 'none',
+              background: 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
+              color: '#ffffff',
+              fontWeight: 700,
+              fontSize: '0.9rem',
+              cursor: 'pointer'
+            }}
+          >
+            {forcePassForm.saving ? 'Updating Password...' : 'Save Password & Unlock Portal'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              logoutUserApi();
+              sessionStorage.clear();
+              navigate('/school-login');
+            }}
+            style={{
+              padding: '8px 12px',
+              borderRadius: '8px',
+              border: '1px solid #cbd5e1',
+              background: '#ffffff',
+              color: '#475569',
+              fontWeight: 600,
+              fontSize: '0.82rem',
+              cursor: 'pointer'
+            }}
+          >
+            Sign Out &amp; Return to Login
+          </button>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div style={styles.page} className="school-jobie-shell">
@@ -1996,7 +2239,10 @@ export default function Schools() {
       {activeTab === 'pride-nominated-list' && !schoolProfile.prideAwardAccess && (
         <section style={styles.sectionPadding}>
           <div className="container">
-            {renderAccessLockedCard('Technik Pride Award Nominations', 'By default, schools start with All Students, Academic, and Manage Coordinators modules. Please contact Technik Portal Super Admin to unlock Pride Award access under School Access Management.')}
+            {renderAccessLockedCard(
+              'Technik Pride Award Nominations',
+              `By default, schools start with All Students, Academic, and ${hasOlympiadOrPrideAccess ? 'Manage Coordinators' : 'Handling Teachers'} modules. Please contact Technik Portal Super Admin to unlock Pride Award access under School Access Management.`
+            )}
           </div>
         </section>
       )}
@@ -3662,7 +3908,17 @@ export default function Schools() {
           <div style={{ width: '100%' }}>
             <ManageCoordinators
               schoolProfile={schoolProfile}
-              onCoordinatorUpdated={(list) => setCoordinatorsCount(Array.isArray(list) ? list.length : 0)}
+              onCoordinatorUpdated={(list) => {
+                if (!Array.isArray(list)) {
+                  setCoordinatorsCount(0);
+                  return;
+                }
+                setCoordinatorsCount(
+                  hasOlympiadOrPrideAccess
+                    ? list.length
+                    : list.filter((item) => String(item?.role || '').toUpperCase() === 'TEACHER').length
+                );
+              }}
             />
           </div>
         </section>

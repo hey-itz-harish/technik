@@ -29,8 +29,7 @@ import {
 } from 'lucide-react';
 import {
   fetchProtectedStudyMaterialBytesApi,
-  requestDocumentViewTokenApi,
-  logStudyMaterialSecurityEventApi
+  requestDocumentViewTokenApi
 } from '../services/api';
 import PdfPageCanvas from './pdfReader/PdfPageCanvas';
 import ThumbnailSidebar from './pdfReader/ThumbnailSidebar';
@@ -118,7 +117,7 @@ function formatBytesShort(bytes) {
  * Conditions    :
  *   - Condition 1: Requires documentId to fetch a 60s view token and stream PDF bytes; displays an error alert if missing or access is denied.
  *   - Condition 2: Uses forAdmin flag to route token/byte requests to admin or school endpoints and falls back to watermarkMeta or 'Authorized Viewer' for watermarking.
- *   - Condition 3: Obscures viewport and logs security events via logStudyMaterialSecurityEventApi on PrintScreen, capture shortcuts, window blur, hidden visibility, or getDisplayMedia calls.
+ *   - Condition 3: Obscures viewport locally on PrintScreen, capture shortcuts, window blur, hidden visibility, or getDisplayMedia calls without firing extra background telemetry requests.
  * Side Effects  : Fetches view tokens and PDF bytes, renews view token every 45s, runs 4s liveStamp clock, persists theme in localStorage, overrides window.print & navigator.mediaDevices.getDisplayMedia, binds global keyboard/focus/fullscreen listeners, and destroys pdf.js documents on unmount.
  * ============================================================================
  */
@@ -633,9 +632,6 @@ export default function SecurePdfViewer({
         } catch {
           // ignore clipboard errors
         }
-        if (documentId) {
-          logStudyMaterialSecurityEventApi(documentId, 'PRINTSCREEN', 'PrintScreen pressed');
-        }
         return;
       }
 
@@ -648,9 +644,6 @@ export default function SecurePdfViewer({
       ) {
         e.preventDefault();
         e.stopPropagation();
-        if (documentId) {
-          logStudyMaterialSecurityEventApi(documentId, 'CAPTURE_SHORTCUT', `Blocked shortcut ${e.key}`);
-        }
         return;
       }
 
@@ -742,21 +735,18 @@ export default function SecurePdfViewer({
      * Function      : onBlur
      * Module / Part : SecurePdfViewer / Window Blur Deterrence Handler
      * Used In Pages : /schools (Schools.jsx -> SchoolStudyMaterials.jsx), /admin & /technik-portal (TechnikPortal.jsx -> AdminStudyMaterialsManager.jsx)
-     * Description   : Obscures the protected PDF canvas immediately when the browser window loses focus and logs a window-unfocus security event.
-     * Parameters    : None (reads documentId from closure)
+     * Description   : Obscures the protected PDF canvas immediately when the browser window loses focus without triggering network requests.
+     * Parameters    : None
      * Returns       : void
      * Conditions    :
      *   - Condition 1: Dispatches WINDOW_BLUR to reduceDeterrenceState unconditionally on window blur.
-     *   - Condition 2: Sends a WINDOW_UNFOCUS audit event via logStudyMaterialSecurityEventApi only if documentId is truthy.
-     *   - Condition 3: Relies on onFocus handler to restore visibility when the user returns to the window.
-     * Side Effects  : Updates deterrence state and performs an async security audit API call.
+     *   - Condition 2: Keeps focus deterrence purely client-side so resuming reading never triggers extra API traffic.
+     *   - Condition 3: Relies on onFocus handler or Resume Protected Reading button to restore visibility.
+     * Side Effects  : Updates deterrence React state via reduceDeterrenceState.
      * ============================================================================
      */
     const onBlur = () => {
       setDeterrence((prev) => reduceDeterrenceState(prev, { type: 'WINDOW_BLUR' }));
-      if (documentId) {
-        logStudyMaterialSecurityEventApi(documentId, 'WINDOW_UNFOCUS', 'Window lost focus');
-      }
     };
 
     /**
@@ -843,9 +833,6 @@ export default function SecurePdfViewer({
     if (md && origGetDisplayMedia) {
       md.getDisplayMedia = async () => {
         setDeterrence((prev) => reduceDeterrenceState(prev, { type: 'GET_DISPLAY_MEDIA_BLOCKED' }));
-        if (documentId) {
-          logStudyMaterialSecurityEventApi(documentId, 'SCREEN_SHARE_API', 'getDisplayMedia blocked');
-        }
         throw new DOMException('Screen capture disabled during secure PDF reading.', 'NotAllowedError');
       };
     }

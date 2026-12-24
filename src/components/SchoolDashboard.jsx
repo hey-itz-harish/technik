@@ -118,21 +118,33 @@ export default function SchoolDashboard({
    * Module / Part : SchoolDashboard / Assessment Analytics Fetcher
    * Used In Pages : /schools (SchoolDashboard.jsx)
    * Description   : Queries GET /api/school/academic-intel/dashboard-analytics
-   *                 for the active year filter and updates test marks range data.
+   *                 for the active year filter, automatically retrying once after a
+   *                 short delay if a downstream microservice is waking from cold start.
    * Parameters    : yr (string) - Selected 4-digit year or "All"
    * Returns       : Promise<void>
    * Conditions    :
    *   - Condition 1: Sets assessmentLoading true and clears previous errors before fetching.
-   *   - Condition 2: Stores returned available_years (merged with current/previous year) and tests on success.
-   *   - Condition 3: Surfaces error note cleanly and always clears assessmentLoading in finally.
-   * Side Effects  : Network GET request and React state updates.
+   *   - Condition 2: Retries once after 2500ms if upstream returns 502/503/504 or transient network failure.
+   *   - Condition 3: Displays a calm wakeup notice instead of raw 502 text when upstream remains unavailable.
+   * Side Effects  : Network GET request(s) and React state updates.
    * ============================================================================
    */
   const loadAssessmentAnalytics = useCallback(async (yr) => {
     setAssessmentLoading(true);
     setAssessmentError('');
     try {
-      const res = await getSchoolAssessmentAnalyticsApi(yr);
+      let res;
+      try {
+        res = await getSchoolAssessmentAnalyticsApi(yr);
+      } catch (firstErr) {
+        const msg = String(firstErr?.message || '');
+        const isTransientWakeup = /502|503|504|unavailable|failed to fetch/i.test(msg);
+        if (!isTransientWakeup) {
+          throw firstErr;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        res = await getSchoolAssessmentAnalyticsApi(yr);
+      }
       if (res?.success) {
         const mergedYears = Array.from(
           new Set([
@@ -147,7 +159,12 @@ export default function SchoolDashboard({
         });
       }
     } catch (err) {
-      setAssessmentError(err?.message || 'Unable to load assessment marks analytics right now.');
+      const errMsg = String(err?.message || '');
+      if (/502|503|504|unavailable/i.test(errMsg)) {
+        setAssessmentError('Assessment analytics service is waking up. Please click refresh in a few seconds.');
+      } else {
+        setAssessmentError(errMsg || 'Unable to load assessment marks analytics right now.');
+      }
     } finally {
       setAssessmentLoading(false);
     }
@@ -387,7 +404,10 @@ export default function SchoolDashboard({
           </div>
           <div style={{ background: '#f0fdfa', border: '1px solid #99f6e4', color: '#0f766e', borderRadius: '12px', padding: '0.48rem 0.9rem', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem' }}>
             <UserCheck size={16} color="#0d9488" />
-            <span>Coordinators: <strong>{coordinatorsCount || (coordinator.name ? 1 : 0)}</strong></span>
+            <span>
+              {schoolProfile.olympiadAccess || schoolProfile.prideAwardAccess ? 'Coordinators & Teachers:' : 'Handling Teachers:'}{' '}
+              <strong>{coordinatorsCount || (coordinator.name ? 1 : 0)}</strong>
+            </span>
           </div>
           <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#047857', borderRadius: '12px', padding: '0.48rem 0.9rem', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem' }}>
             <FileCheck size={16} color="#059669" />

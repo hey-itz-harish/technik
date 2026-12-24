@@ -1574,7 +1574,6 @@ export default function TechnikPortal() {
     {
       id: 'dashboard',
       label: 'Dashboard',
-      badge: schoolsList.length,
       icon: LayoutDashboard
     },
     {

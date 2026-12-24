@@ -27,7 +27,8 @@ import {
   loginAdminApi,
   verifyCodeApi,
   verifyAdminOtpApi,
-  getMfaStatusApi
+  getMfaStatusApi,
+  changeCoordinatorPasswordApi
 } from '../services/api';
 
 /**
@@ -84,7 +85,7 @@ export default function Login({ defaultCategory }) {
     }
   }, [location.search, location.pathname, location.state, navigate, roleParam, isJustRegistered]);
 
-  // Step: 'credentials' | 'otp'
+  // Step: 'credentials' | 'otp' | 'change-password'
   const [authStep, setAuthStep] = useState('credentials');
 
   // Credentials State
@@ -92,6 +93,11 @@ export default function Login({ defaultCategory }) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
+
+  // Mandatory First-Login Password Change State (Coordinators / Handling Teachers)
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
 
   // 2FA OTP State
   const [verifiedEmail, setVerifiedEmail] = useState('');
@@ -440,6 +446,14 @@ export default function Login({ defaultCategory }) {
           }
         }
         sessionStorage.setItem('technik_school_authenticated', 'true');
+        if (res?.school?.mustChangePassword) {
+          setNewPassword('');
+          setConfirmNewPassword('');
+          setLoginError('');
+          setLoginSuccessMsg('First-time login: please change your temporary password to continue.');
+          setAuthStep('change-password');
+          return;
+        }
         navigate('/schools');
       } else if (activeCategory === 'student') {
         const res = await verifyCodeApi({
@@ -1161,6 +1175,132 @@ export default function Login({ defaultCategory }) {
                 style={styles.backBtn}
               >
                 &larr; Back to Credentials / Switch Category
+              </button>
+            </form>
+          )}
+
+          {/* STEP 3: FIRST-TIME LOGIN MANDATORY PASSWORD CHANGE FOR COORDINATORS / TEACHERS */}
+          {authStep === 'change-password' && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setLoginError('');
+                if (newPassword.trim().length < 6) {
+                  setLoginError('New password must be at least 6 characters.');
+                  return;
+                }
+                if (newPassword.trim() !== confirmNewPassword.trim()) {
+                  setLoginError('New password and confirm password do not match.');
+                  return;
+                }
+                setIsSubmitting(true);
+                try {
+                  await changeCoordinatorPasswordApi({
+                    currentPassword: password,
+                    newPassword: newPassword.trim(),
+                    confirmPassword: confirmNewPassword.trim()
+                  });
+                  try {
+                    const raw = sessionStorage.getItem('technik_school_details');
+                    if (raw) {
+                      const parsed = JSON.parse(raw);
+                      sessionStorage.setItem(
+                        'technik_school_details',
+                        JSON.stringify({ ...parsed, mustChangePassword: false })
+                      );
+                    }
+                  } catch {
+                    // ignore storage error
+                  }
+                  navigate('/schools');
+                } catch (err) {
+                  setLoginError(err.message || 'Failed to update password.');
+                } finally {
+                  setIsSubmitting(false);
+                }
+              }}
+              style={styles.formStack}
+            >
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '12px',
+                  background: '#fffbeb',
+                  border: '1px solid #fde68a',
+                  color: '#92400e',
+                  fontSize: '0.84rem',
+                  fontWeight: 600,
+                  lineHeight: 1.5
+                }}
+              >
+                Welcome! Since this is your first login with a temporary password, please set a personal password before opening the School Portal.
+              </div>
+
+              <div style={styles.fieldCol}>
+                <label style={styles.fieldLabel}>
+                  New Password <span style={styles.reqStar}>*</span>
+                </label>
+                <div style={styles.inputWrapper}>
+                  <Lock size={18} color="#64748b" style={styles.inputIcon} />
+                  <input
+                    type={showNewPassword ? 'text' : 'password'}
+                    minLength={6}
+                    value={newPassword}
+                    onChange={(e) => {
+                      setNewPassword(e.target.value);
+                      setLoginError('');
+                    }}
+                    placeholder="Minimum 6 characters"
+                    style={{
+                      ...styles.textInput,
+                      paddingRight: '2.75rem'
+                    }}
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPassword((prev) => !prev)}
+                    style={styles.passwordToggleBtn}
+                    tabIndex={-1}
+                    aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
+                  >
+                    {showNewPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </div>
+              </div>
+
+              <div style={styles.fieldCol}>
+                <label style={styles.fieldLabel}>
+                  Confirm New Password <span style={styles.reqStar}>*</span>
+                </label>
+                <div style={styles.inputWrapper}>
+                  <KeyRound size={18} color="#64748b" style={styles.inputIcon} />
+                  <input
+                    type={showNewPassword ? 'text' : 'password'}
+                    minLength={6}
+                    value={confirmNewPassword}
+                    onChange={(e) => {
+                      setConfirmNewPassword(e.target.value);
+                      setLoginError('');
+                    }}
+                    placeholder="Re-enter your new password"
+                    style={styles.textInput}
+                    required
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                style={{
+                  ...styles.submitBtnDynamic,
+                  background: cat.gradientBg,
+                  boxShadow: `0 6px 20px ${cat.borderColor}`
+                }}
+              >
+                {isSubmitting ? 'Updating Password...' : 'Save New Password & Enter Portal'}
+                {!isSubmitting && <ArrowRight size={18} />}
               </button>
             </form>
           )}

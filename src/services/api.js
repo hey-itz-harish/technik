@@ -175,7 +175,11 @@ async function parseJsonOrThrow(response) {
 
   if (!response.ok || (data && data.success === false)) {
     const message = (data && (data.error || data.message)) || `Request failed with status ${response.status}`;
-    throw new Error(message);
+    const err = new Error(message);
+    if (Array.isArray(data?.errors)) {
+      err.errors = data.errors;
+    }
+    throw err;
   }
 
   return data;
@@ -3595,35 +3599,6 @@ export async function fetchProtectedStudyMaterialBytesApi(id, options = {}) {
   return { buffer, watermarkHeader };
 }
 
-/**
- * ============================================================================
- * Function      : logStudyMaterialSecurityEventApi
- * Module / Part : Secure PDF Telemetry API (api.js)
- * Used In Pages : /schools, /admin, /technik-portal (SecurePdfViewer.jsx)
- * Description   : Reports client-side DRM/capture security events (PrintScreen,
- *                 blocked shortcuts, window blur, screen share) non-blockingly.
- * Parameters    : id (string|number), event (string), details (string = '')
- * Returns       : Promise<void> - Resolves silently even on network failure
- * Conditions    :
- *   - Condition 1: Defaults details parameter to empty string when omitted
- *   - Condition 2: Sends JSON { event, details } with school auth headers
- *   - Condition 3: Catches and suppresses all fetch errors as non-blocking telemetry
- * Side Effects  : Best-effort POST to /api/school/study-materials/:id/security-event
- * ============================================================================
- */
-export async function logStudyMaterialSecurityEventApi(id, event, details = '') {
-  try {
-    await fetch(serviceUrl(`/api/school/study-materials/${id}/security-event`), {
-      method: 'POST',
-      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-      credentials: 'include',
-      body: JSON.stringify({ event, details })
-    });
-  } catch {
-    // non-blocking telemetry
-  }
-}
-
 // ============================================================================
 // QUESTION BANK & 4-TIER DIFFICULTY CLASSIFIER APIs (question-paper-service)
 // ============================================================================
@@ -3913,6 +3888,93 @@ export async function deleteSchoolCoordinatorApi(id) {
     method: 'DELETE',
     headers: getAuthHeaders(),
     credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * ============================================================================
+ * Function      : bulkUploadHandlingTeachersExcelApi
+ * Module / Part : School Coordinators API (api.js)
+ * Used In Pages : /schools (ManageCoordinators.jsx -> Bulk Import Teachers Modal)
+ * Description   : Sends a selected Excel (.xlsx/.xlsm) or CSV file containing Handling
+ *                 Teachers either in pre-upload validation mode (?validateOnly=true) or
+ *                 to bulk-create teachers tagged to the authenticated school tenant.
+ * Parameters    : file (File) - Spreadsheet file; options ({ validateOnly = false })
+ * Returns       : Promise<Object> - Validation preview ({ valid, teachers }) or bulk import counts
+ * Conditions    :
+ *   - Condition 1: Wraps file in multipart FormData under key 'file'
+ *   - Condition 2: Appends ?validateOnly=true when options.validateOnly is truthy so zero rows are committed during pre-check
+ *   - Condition 3: Relies on parseJsonOrThrow to propagate combined multi-row error arrays via err.errors
+ * Side Effects  : Network POST request to /api/school/coordinators/bulk-excel
+ * ============================================================================
+ */
+export async function bulkUploadHandlingTeachersExcelApi(file, { validateOnly = false } = {}) {
+  const formData = new FormData();
+  formData.append('file', file);
+  if (validateOnly) {
+    formData.append('validateOnly', 'true');
+  }
+  const q = validateOnly ? '?validateOnly=true' : '';
+  const response = await fetch(serviceUrl(`/api/school/coordinators/bulk-excel${q}`), {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    credentials: 'include',
+    body: formData
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * ============================================================================
+ * Function      : getSchoolExcelUploadsApi
+ * Module / Part : School Bulk Excel Audit History API (api.js)
+ * Used In Pages : /schools (StudentManager.jsx & ManageCoordinators.jsx)
+ * Description   : Retrieves historical bulk Excel/CSV upload metadata (filename,
+ *                 size, uploader name/email/role, upload timestamp, and row counts)
+ *                 for the authenticated school, filtered optionally by upload type.
+ * Parameters    : uploadType (string, optional) - 'STUDENTS' | 'HANDLING_TEACHERS' | ''
+ * Returns       : Promise<Object> - { success, total, uploads }
+ * Conditions    :
+ *   - Condition 1: Appends ?type=... when uploadType is non-empty
+ *   - Condition 2: Routes through CORE_API_URL with authenticated JWT headers
+ *   - Condition 3: Parses JSON response cleanly via parseJsonOrThrow
+ * Side Effects  : Network GET request to /api/school/excel-uploads
+ * ============================================================================
+ */
+export async function getSchoolExcelUploadsApi(uploadType = '') {
+  const q = uploadType ? `?type=${encodeURIComponent(uploadType)}` : '';
+  const response = await fetch(serviceUrl(`/api/school/excel-uploads${q}`), {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/**
+ * ============================================================================
+ * Function      : changeCoordinatorPasswordApi
+ * Module / Part : School Coordinators Auth API (api.js)
+ * Used In Pages : /login, /school-login (Login.jsx) and /schools (Schools.jsx)
+ * Description   : Verifies the coordinator's or handling teacher's current temporary
+ *                 password and sets a permanent personal password, clearing the
+ *                 first-login mustChangePassword flag in PostgreSQL.
+ * Parameters    : payload ({ currentPassword, newPassword, confirmPassword })
+ * Returns       : Promise<Object> - { success, message, mustChangePassword: false }
+ * Conditions    :
+ *   - Condition 1: Sends JSON POST to /api/school/coordinator/change-password with JWT + CSRF
+ *   - Condition 2: Validates response via parseJsonOrThrow
+ *   - Condition 3: Requires active authenticated school coordinator/teacher session
+ * Side Effects  : Updates password hash and clears mustChangePassword in CoordinatorDetails
+ * ============================================================================
+ */
+export async function changeCoordinatorPasswordApi(payload) {
+  const response = await fetch(serviceUrl('/api/school/coordinator/change-password'), {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
   });
   return parseJsonOrThrow(response);
 }

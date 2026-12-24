@@ -91,8 +91,13 @@ export default function SchoolStudyMaterials({ schoolProfile }) {
       });
       if (res?.success) {
         setMaterials(res.materials || []);
-        if (res.classes?.length) setClasses(res.classes);
-        if (res.subjects?.length) setSubjects(res.subjects);
+        if (selectedClass === 'All' && selectedSubject === 'All' && !searchQuery.trim()) {
+          setClasses(res.classes || []);
+          setSubjects(res.subjects || []);
+        } else {
+          if (res.classes?.length) setClasses((prev) => (prev.length ? prev : res.classes));
+          if (res.subjects?.length) setSubjects((prev) => (prev.length ? prev : res.subjects));
+        }
       }
     } catch (err) {
       setError(err.message || 'Failed to load study materials');
@@ -105,9 +110,13 @@ export default function SchoolStudyMaterials({ schoolProfile }) {
     loadMaterials();
   }, [loadMaterials]);
 
+  const isTeacherUser = String(schoolProfile?.schoolRole || '').toUpperCase() === 'TEACHER';
+  const teacherAssignedClasses = Array.isArray(schoolProfile?.handlingClasses) ? schoolProfile.handlingClasses : [];
+  const teacherAssignedSubjects = Array.isArray(schoolProfile?.handlingSubjects) ? schoolProfile.handlingSubjects : [];
+
   const viewerLabel = [
     schoolProfile?.schoolCode,
-    schoolProfile?.email,
+    schoolProfile?.activeUserEmail || schoolProfile?.email,
     schoolProfile?.schoolName
   ]
     .filter(Boolean)
@@ -175,6 +184,44 @@ export default function SchoolStudyMaterials({ schoolProfile }) {
         </button>
       </div>
 
+      {isTeacherUser && (
+        <div
+          style={{
+            padding: '12px 16px',
+            borderRadius: '14px',
+            background: 'linear-gradient(135deg, #fffbeb 0%, #eef2ff 100%)',
+            border: '1px solid #fde68a',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            fontSize: '0.83rem',
+            color: '#1e293b'
+          }}
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+            <strong style={{ color: '#b45309' }}>Handling Teacher LMS Scope:</strong>
+            <span>
+              Classes:{' '}
+              <strong>
+                {teacherAssignedClasses.length > 0 ? teacherAssignedClasses.join(', ') : 'None assigned'}
+              </strong>
+            </span>
+            <span style={{ color: '#94a3b8' }}>•</span>
+            <span>
+              Subjects:{' '}
+              <strong>
+                {teacherAssignedSubjects.length > 0 ? teacherAssignedSubjects.join(', ') : 'None assigned'}
+              </strong>
+            </span>
+          </div>
+          <span style={{ fontSize: '0.76rem', color: '#475569' }}>
+            Only LMS PDFs tagged to your assigned classes &amp; subjects appear here.
+          </span>
+        </div>
+      )}
+
       {/* Filters */}
       <div
         style={{
@@ -237,6 +284,12 @@ export default function SchoolStudyMaterials({ schoolProfile }) {
       ) : materials.length === 0 ? (
         <div style={{ padding: '48px', textAlign: 'center', background: '#ffffff', borderRadius: '16px', border: '1px dashed #cbd5e1', color: '#64748b' }}>
           No published study materials found for the selected class/subject filter.
+        </div>
+      ) : materials.length === 0 ? (
+        <div style={{ padding: '48px', textAlign: 'center', background: '#ffffff', borderRadius: '16px', border: '1px dashed #cbd5e1', color: '#64748b' }}>
+          {isTeacherUser
+            ? 'No published LMS study materials found for your assigned handling classes and subjects.'
+            : 'No published study materials found for the selected class/subject filter.'}
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 270px), 1fr))', gap: '16px' }}>
