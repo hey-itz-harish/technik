@@ -32,11 +32,13 @@ import {
   X,
   Bell,
   LayoutDashboard,
-  Smartphone
+  Smartphone,
+  Sparkles
 } from 'lucide-react';
 import logoImg from '../assets/logo.png';
 import SkillCompassModal from '../components/SkillCompassModal';
-import AcademicAssessmentEvaluation from '../components/AcademicAssessmentEvaluation';
+import SchoolStudyMaterials from '../components/SchoolStudyMaterials';
+import SchoolAssessmentHub from '../components/SchoolAssessmentHub';
 import ManageCoordinators from '../components/ManageCoordinators';
 import SchoolDashboard from '../components/SchoolDashboard';
 import StudentManager from '../components/StudentManager';
@@ -208,12 +210,12 @@ export const getNominationTier = (classStr = '') => {
  * Function      : Schools
  * Module / Part : School Portal Page Component (Schools.jsx)
  * Used In Pages : `/schools` (App.jsx route -> Schools.jsx; integrates
- *                 StudentManager, AcademicAssessmentEvaluation,
- *                 SchoolStudyMaterials, SkillCompassModal, SearchableSelect)
+ *                 StudentManager, SchoolStudyMaterials, ManageCoordinators,
+ *                 SchoolDashboard, SkillCompassModal, SearchableSelect)
  * Description   : Main authenticated School Coordinator dashboard managing enrolled
  *                 student rosters, Technik Pride Award nominations (annual quota
- *                 of 8), Olympiad registrations, Academic Assessment evaluation,
- *                 and protected Study Materials access.
+ *                 of 8), Olympiad registrations, and protected LMS Study Materials
+ *                 access.
  * Parameters    : None (React route component; reads sessionStorage auth/profile
  *                 keys, URL query/hash `tab` parameter, and API responses).
  * Returns       : (JSX.Element) Full School Portal dashboard layout with header
@@ -280,25 +282,7 @@ export default function Schools() {
   };
 
   // Active Tab: 'roster' (All Students) | 'pride-nominated-list' | 'nominate-pride' | 'olympiad-reg' | 'academic-assessment'
-  const [academicInitialMode] = useState(() => {
-    try {
-      const searchStr = location.search || window.location.hash.split('?')[1] || '';
-      const tabParam = location.state?.tab || new URLSearchParams(searchStr).get('tab');
-      if (tabParam === 'study-materials' || tabParam === 'lms') {
-        return 'lms';
-      }
-      if (tabParam === 'legacy-v1' || tabParam === 'v1') {
-        return 'v1';
-      }
-      if (tabParam === 'academic-intel' || tabParam === 'intel' || tabParam === 'v2') {
-        return 'v2';
-      }
-    } catch {
-      // fallback
-    }
-    return 'lms';
-  });
-
+  const [academicSubTab, setAcademicSubTab] = useState('lms');
   const [activeTab, setActiveTab] = useState(() => {
     try {
       const cachedRaw = sessionStorage.getItem('technik_school_details');
@@ -3886,16 +3870,42 @@ export default function Schools() {
       )}
 
       {/* ========================================================================= */}
-      {/* OPTION 5: ACADEMIC (AI LEARNING INTEL, LEGACY V1, & LMS STUDY MATERIALS)  */}
+      {/* OPTION 5: ACADEMIC (LMS STUDY MATERIALS + PAPER/GRID/EVAL WORKFLOW HUB)   */}
       {/* ========================================================================= */}
       {(isSchoolAdminRole || isTeacherRole) && activeTab === 'academic-assessment' && (
         <section style={{ ...styles.sectionPadding, background: 'transparent', minHeight: '75vh' }}>
           <div style={{ width: '100%' }}>
-            <AcademicAssessmentEvaluation
-              schoolProfile={schoolProfile}
-              enrolledStudents={submittedRoster}
-              initialMode={academicInitialMode}
-            />
+            <div style={{ display: 'inline-flex', gap: '8px', flexWrap: 'wrap', padding: '6px', borderRadius: '14px', background: '#ffffff', border: '1px solid #dbeafe', marginBottom: '18px' }}>
+              <button
+                type="button"
+                onClick={() => setAcademicSubTab('lms')}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '7px', padding: '9px 16px', borderRadius: '10px',
+                  border: academicSubTab === 'lms' ? '1px solid #e11d48' : '1px solid transparent',
+                  background: academicSubTab === 'lms' ? 'linear-gradient(135deg, #e11d48 0%, #be123c 100%)' : 'transparent',
+                  color: academicSubTab === 'lms' ? '#ffffff' : '#475569', fontWeight: 700, fontSize: '0.84rem', cursor: 'pointer'
+                }}
+              >
+                <BookOpen size={14} /> LMS Study Materials
+              </button>
+              <button
+                type="button"
+                onClick={() => setAcademicSubTab('hub')}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '7px', padding: '9px 16px', borderRadius: '10px',
+                  border: academicSubTab === 'hub' ? '1px solid #4f46e5' : '1px solid transparent',
+                  background: academicSubTab === 'hub' ? 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)' : 'transparent',
+                  color: academicSubTab === 'hub' ? '#ffffff' : '#475569', fontWeight: 700, fontSize: '0.84rem', cursor: 'pointer'
+                }}
+              >
+                <Sparkles size={14} /> Question Paper, Grids &amp; AI Evaluation
+              </button>
+            </div>
+            {academicSubTab === 'hub' ? (
+              <SchoolAssessmentHub />
+            ) : (
+              <SchoolStudyMaterials schoolProfile={schoolProfile} />
+            )}
           </div>
         </section>
       )}

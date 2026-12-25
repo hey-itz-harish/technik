@@ -79,6 +79,7 @@ export function serviceUrl(path) {
   if (
     path.startsWith('/api/school/academic-assessment') ||
     path.startsWith('/api/school/academic-intel') ||
+    path.startsWith('/api/school/workflow') ||
     path.startsWith('/api/student/academic-reports')
   ) {
     return `${ASSESSMENT_API_URL}${path}`;
@@ -96,7 +97,12 @@ export function serviceUrl(path) {
   }
   if (
     path.startsWith('/api/school/question-bank') ||
-    path.startsWith('/api/school/paper-generator')
+    path.startsWith('/api/school/paper-generator') ||
+    path.startsWith('/api/admin/curriculum-materials') ||
+    path.startsWith('/api/admin/curriculum-zip') ||
+    path.startsWith('/api/admin/curriculum-topic-json') ||
+    path.startsWith('/api/admin/question-bank') ||
+    path.startsWith('/api/admin/ai-telemetry')
   ) {
     return `${QUESTION_PAPER_API_URL}${path}`;
   }
@@ -4031,6 +4037,296 @@ export async function logoutUserApi(email = '') {
     body: JSON.stringify(email ? { email } : {})
   });
   return parseJsonOrThrow(response);
+}
+
+// ============================================================================
+// ADMIN CURRICULUM, QUESTION BANK & SCHOOL 3-CATEGORY WORKFLOW APIs
+// ============================================================================
+
+/** Upload Book, Concept Summary, PYQ, or Book-Back source material (Admin) */
+export async function uploadCurriculumMaterialApi(formData) {
+  const headers = getAuthHeaders({}, true);
+  delete headers['Content-Type'];
+  const response = await fetch(serviceUrl('/api/admin/curriculum-materials'), {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: formData
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** Inspect Class/Subject/Topic ZIP before saving or overwriting existing records (Admin) */
+export async function inspectCurriculumZipApi(formData) {
+  const headers = getAuthHeaders({}, true);
+  delete headers['Content-Type'];
+  const response = await fetch(serviceUrl('/api/admin/curriculum-zip/inspect'), {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: formData
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** Upload curriculum ZIP -> extract to server disk & generate per-topic JSON files on disk (Admin) */
+export async function uploadCurriculumZipApi(formData) {
+  const headers = getAuthHeaders({}, true);
+  delete headers['Content-Type'];
+  const response = await fetch(serviceUrl('/api/admin/curriculum-zip/upload'), {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: formData
+  });
+  if (response.status === 409) {
+    const conflictPayload = await response.json().catch(() => ({}));
+    return { ...conflictPayload, success: false, status: 409, has_conflicts: true };
+  }
+  return parseJsonOrThrow(response);
+}
+
+/** List scraped per-class/subject/topic JSON metadata & server paths (Admin) */
+export async function getTopicJsonBundlesApi({ className = '', subjectName = '' } = {}) {
+  const params = new URLSearchParams();
+  if (className && className !== 'All') params.append('class_name', className);
+  if (subjectName && subjectName !== 'All') params.append('subject_name', subjectName);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const response = await fetch(serviceUrl(`/api/admin/curriculum-topic-json${qs}`), {
+    method: 'GET',
+    headers: getAuthHeaders({}, true),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** Download a scraped topic JSON file from server disk (Admin) */
+export async function downloadTopicJsonBundleApi(id, suggestedName = 'topic-curriculum.json') {
+  const response = await fetch(serviceUrl(`/api/admin/curriculum-topic-json/${id}/download`), {
+    method: 'GET',
+    headers: getAuthHeaders({}, true),
+    credentials: 'include'
+  });
+  if (!response.ok) {
+    return parseJsonOrThrow(response);
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = suggestedName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  return { success: true };
+}
+
+/** List uploaded global curriculum source materials (Admin) */
+export async function getCurriculumMaterialsApi({ className = '', subjectName = '', sourceType = '' } = {}) {
+  const params = new URLSearchParams();
+  if (className && className !== 'All') params.append('class_name', className);
+  if (subjectName && subjectName !== 'All') params.append('subject_name', subjectName);
+  if (sourceType && sourceType !== 'ALL') params.append('source_type', sourceType);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const response = await fetch(serviceUrl(`/api/admin/curriculum-materials${qs}`), {
+    method: 'GET',
+    headers: getAuthHeaders({}, true),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** Delete a curriculum source material (Admin) */
+export async function deleteCurriculumMaterialApi(id) {
+  const response = await fetch(serviceUrl(`/api/admin/curriculum-materials/${id}`), {
+    method: 'DELETE',
+    headers: getAuthHeaders({}, true),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** Generate categorized P1..P4 + Bloom's questions via Anthropic (Admin) */
+export async function adminGenerateQuestionBankApi(payload) {
+  const response = await fetch(serviceUrl('/api/admin/question-bank/generate'), {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }, true),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** List global verified Question Bank items (Admin) */
+export async function getAdminQuestionBankApi({ className = '', subjectName = '', topicName = '', romanSectionType = '', priorityCode = '' } = {}) {
+  const params = new URLSearchParams();
+  if (className && className !== 'All') params.append('class_name', className);
+  if (subjectName && subjectName !== 'All') params.append('subject_name', subjectName);
+  if (topicName) params.append('topic_name', topicName);
+  if (romanSectionType && romanSectionType !== 'All') params.append('roman_section_type', romanSectionType);
+  if (priorityCode && priorityCode !== 'ALL') params.append('priority_code', priorityCode);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const response = await fetch(serviceUrl(`/api/admin/question-bank${qs}`), {
+    method: 'GET',
+    headers: getAuthHeaders({}, true),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** Retrieve Anthropic token usage & execution duration telemetry logs (Admin) */
+export async function getAdminAITelemetryApi() {
+  const response = await fetch(serviceUrl('/api/admin/ai-telemetry'), {
+    method: 'GET',
+    headers: getAuthHeaders({}, true),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** List Admin-prepared topics & P1..P4 counts available to schools */
+export async function getWorkflowCurriculumCatalogApi() {
+  const response = await fetch(serviceUrl('/api/school/workflow/curriculum-catalog'), {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** List existing school section grid sheets available for template reuse */
+export async function listWorkflowGridTemplatesApi() {
+  const response = await fetch(serviceUrl('/api/school/workflow/grid-templates'), {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** List school's 3-category exams */
+export async function listWorkflowExamsApi() {
+  const response = await fetch(serviceUrl('/api/school/workflow/examinations'), {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** Create a new 3-category exam workflow */
+export async function createWorkflowExamApi(payload) {
+  const response = await fetch(serviceUrl('/api/school/workflow/examinations'), {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** Select random non-duplicate questions from Admin DB question_bank & build Paper + Answer Key */
+export async function generateWorkflowPaperApi(examId, payload) {
+  const response = await fetch(serviceUrl(`/api/school/workflow/examinations/${examId}/generate-paper`), {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** Upload an existing school Question Paper (Category 2(ii)) */
+export async function uploadWorkflowPaperApi(examId, formData) {
+  const headers = getAuthHeaders({}, false);
+  delete headers['Content-Type'];
+  const response = await fetch(serviceUrl(`/api/school/workflow/examinations/${examId}/upload-paper`), {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: formData
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** Create new (Anthropic) or Reuse existing Section Grid Sheets per section */
+export async function generateOrReuseWorkflowGridsApi(examId, payload) {
+  const response = await fetch(serviceUrl(`/api/school/workflow/examinations/${examId}/grids`), {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** Upload filled Section Grid image (Category 2(i) & 2(ii)) */
+export async function uploadFilledWorkflowGridApi(examId, formData) {
+  const headers = getAuthHeaders({}, false);
+  delete headers['Content-Type'];
+  const response = await fetch(serviceUrl(`/api/school/workflow/examinations/${examId}/upload-filled-grid`), {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: formData
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** Upload & AI-evaluate handwritten student answer sheets (Category 3) */
+export async function evaluateWorkflowAnswerSheetsApi(examId, formData) {
+  const headers = getAuthHeaders({}, false);
+  delete headers['Content-Type'];
+  const response = await fetch(serviceUrl(`/api/school/workflow/examinations/${examId}/evaluate-sheets`), {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: formData
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** Fetch complete exam results, grids, per-student tokens/time, feedback & upload logs */
+export async function getWorkflowExamResultsApi(examId) {
+  const response = await fetch(serviceUrl(`/api/school/workflow/examinations/${examId}/results`), {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** Submit human verification/correction for <70% readability flagged evaluations */
+export async function humanCorrectWorkflowEvalApi(evalId, payload) {
+  const response = await fetch(serviceUrl(`/api/school/workflow/evaluations/${evalId}/human-correct`), {
+    method: 'PUT',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow(response);
+}
+
+/** Authenticated binary download helper for Question Paper PDFs & Section Grid PDF/PNGs */
+export async function downloadWorkflowBlobApi(relativePath, fallbackFilename = 'download.pdf') {
+  const response = await fetch(serviceUrl(relativePath), {
+    method: 'GET',
+    headers: getAuthHeaders(),
+    credentials: 'include'
+  });
+  if (!response.ok) {
+    throw new Error('Failed to download file');
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fallbackFilename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 

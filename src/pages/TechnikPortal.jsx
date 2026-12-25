@@ -52,6 +52,7 @@ import {
 import OlympiadTestManager from '../components/OlympiadTestManager';
 import AdminStudyMaterialsManager from '../components/AdminStudyMaterialsManager';
 import AdminSchoolAccessManager from '../components/AdminSchoolAccessManager';
+import AdminQuestionBankStudio from '../components/AdminQuestionBankStudio';
 import TechnikDashboard from '../components/TechnikDashboard';
 import {
   API_BASE_URL,
@@ -115,7 +116,7 @@ export default function TechnikPortal() {
   const [isSendingOtp, setIsSendingOtp] = useState(false);
 
   // Active Main Tab managed internally in React state + sessionStorage (never exposed via ?section= in URL)
-  const validPortalTabs = ['dashboard', 'pride-nominations', 'olympiad-registrations', 'olympiad-test', 'news-events', 'admin-users', 'study-materials', 'school-access'];
+  const validPortalTabs = ['dashboard', 'pride-nominations', 'olympiad-registrations', 'olympiad-test', 'news-events', 'admin-users', 'study-materials', 'question-bank', 'school-access'];
   /**
    * ============================================================================
    * Function      : getInitialPortalTab
@@ -1612,6 +1613,11 @@ export default function TechnikPortal() {
       icon: BookOpen
     },
     {
+      id: 'question-bank',
+      label: 'AI Question Bank',
+      icon: Sparkles
+    },
+    {
       id: 'school-access',
       label: 'School Access',
       icon: School
@@ -2335,6 +2341,7 @@ export default function TechnikPortal() {
                   {activeTab === 'news-events' && '📢'}
                   {activeTab === 'admin-users' && '🛡️'}
                   {activeTab === 'study-materials' && '📚'}
+                  {activeTab === 'question-bank' && '✨'}
                   {activeTab === 'school-access' && '🏫'}
                 </span>
                 <h2 style={styles.sectionTitle}>
@@ -2344,6 +2351,7 @@ export default function TechnikPortal() {
                   {activeTab === 'news-events' && `Latest news & upcoming events updates (${newsEventsList.length})`}
                   {activeTab === 'admin-users' && `Conducting professionals & admins (${adminUsersList.length})`}
                   {activeTab === 'study-materials' && 'Class & subject curriculum materials (PDF)'}
+                  {activeTab === 'question-bank' && 'AI Question Bank & Curriculum Studio'}
                   {activeTab === 'school-access' && 'School Access Management'}
                 </h2>
               </div>
@@ -2354,6 +2362,7 @@ export default function TechnikPortal() {
                 {activeTab === 'news-events' && 'Add, update, publish and manage announcements that appear live on the website cards.'}
                 {activeTab === 'admin-users' && 'Authorized administrators and exam conducting officers. Soft delete & portal-only roles supported.'}
                 {activeTab === 'study-materials' && 'Upload protected PDF curriculum materials by class and subject for read-only, TECHNIK-watermarked viewing in school portals.'}
+                {activeTab === 'question-bank' && 'Upload books, concept summaries & Board PYQs and generate categorized P1–P4 + Bloom’s Taxonomy question pools with Anthropic AI.'}
                 {activeTab === 'school-access' && 'Control registered school permissions: schools start with All Students & Academic access; unlock Olympiad Registration and Pride Award nominations here.'}
               </p>
             </div>
@@ -2415,7 +2424,7 @@ export default function TechnikPortal() {
           )}
 
           {/* Filter Control Bar for Nominations & Registrations */}
-          {activeTab !== 'admin-users' && activeTab !== 'news-events' && activeTab !== 'olympiad-test' && activeTab !== 'study-materials' && (
+          {activeTab !== 'admin-users' && activeTab !== 'news-events' && activeTab !== 'olympiad-test' && activeTab !== 'study-materials' && activeTab !== 'question-bank' && (
             <div style={styles.filterBar}>
               <div style={styles.searchWrapper}>
                 <Search size={16} color="#94a3b8" style={{ marginLeft: '10px' }} />
@@ -3152,6 +3161,11 @@ export default function TechnikPortal() {
           {/* TAB CONTENT 6: STUDY MATERIALS UPLOAD & CATALOG */}
           {activeTab === 'study-materials' && (
             <AdminStudyMaterialsManager adminEmail={loginEmail} />
+          )}
+
+          {/* TAB CONTENT 6B: AI QUESTION BANK & CURRICULUM STUDIO */}
+          {activeTab === 'question-bank' && (
+            <AdminQuestionBankStudio onShowToast={showToast} />
           )}
 
           {/* TAB CONTENT 7: SCHOOL ACCESS MANAGEMENT */}
